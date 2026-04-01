@@ -491,15 +491,19 @@ static void report_device(BleContext *ctx,
                 guint8 hi = (guint8) ((company_id >> 8) & 0xFF);
                 g_byte_array_append(flat, &lo, 1);
                 g_byte_array_append(flat, &hi, 1);
-                /* Append payload bytes (variant holds ay) */
-                GVariant *inner = g_variant_get_variant(data_v);
+                /*
+                 * BlueZ exposes ManufacturerData as a{qv} where each value
+                 * variant wraps an ay byte array.  g_variant_iter_next with
+                 * format "{qv}" already unwraps the outer variant layer and
+                 * gives us data_v as a GVariant* of type ay directly.
+                 * Do NOT call g_variant_get_variant() — data_v is already ay.
+                 */
                 gsize payload_len = 0;
                 const guint8 *payload = g_variant_get_fixed_array(
-                        inner, &payload_len, sizeof(guint8));
+                        data_v, &payload_len, sizeof(guint8));
                 if (payload != NULL && payload_len > 0) {
                     g_byte_array_append(flat, payload, (guint) payload_len);
                 }
-                g_variant_unref(inner);
                 g_variant_unref(data_v);
             }
             jmfr = (*env)->NewByteArray(env, (jsize) flat->len);
@@ -877,12 +881,26 @@ static gboolean do_connect(gpointer user_data) {
             NULL, NULL, G_DBUS_CALL_FLAGS_NONE, 30000, NULL, &err);
 
     if (err != NULL) {
-        fprintf(stderr, "[BLE] Connect to %s failed: %s\n",
-                d->devicePath, err->message);
-        g_error_free(err);
-        d->result = NULL;
-        invoke_env_signal(env);
-        return G_SOURCE_REMOVE;
+        /*
+         * org.bluez.Error.AlreadyConnected is returned when the kernel / BlueZ
+         * already holds a BLE connection to this device (e.g. after a previous
+         * test run that did not disconnect cleanly).  This is not an error from
+         * our perspective: the device is reachable and ServicesResolved will be
+         * (or will become) TRUE.  Log a notice and continue to the
+         * ServicesResolved wait so that discover_characteristics runs normally.
+         */
+        if (g_str_has_suffix(err->message, "org.bluez.Error.AlreadyConnected")) {
+            fprintf(stderr, "[BLE] Connect to %s: already connected — continuing\n",
+                    d->devicePath);
+            g_error_free(err);
+        } else {
+            fprintf(stderr, "[BLE] Connect to %s failed: %s\n",
+                    d->devicePath, err->message);
+            g_error_free(err);
+            d->result = NULL;
+            invoke_env_signal(env);
+            return G_SOURCE_REMOVE;
+        }
     }
 
     /* Step 2 — Subscribe to PropertiesChanged to watch ServicesResolved */
@@ -1007,19 +1025,32 @@ static gboolean do_write(gpointer user_data) {
     InvokeEnv *env = (InvokeEnv *) user_data;
     WriteData  *d  = (WriteData *) env->data;
 
-    GVariantBuilder opts;
-    g_variant_builder_init(&opts, G_VARIANT_TYPE("a{sv}"));
-    g_variant_builder_add(&opts, "{sv}", "type",
+    /*
+     * WriteValue signature: WriteValue(ay value, a{sv} options)
+     * BlueZ GATT characteristic interface expects the tuple (ay, a{sv}).
+     * Build the options dict first as a fully-formed GVariant* so that we
+     * can pass both arguments via the @ay and @a{sv} format tokens.
+     *
+     * The "type" option value "command" requests write-without-response (ATT
+     * command PDU).  Other valid values are "request" (default) and "reliable".
+     */
+    GVariantBuilder opts_builder;
+    g_variant_builder_init(&opts_builder, G_VARIANT_TYPE("a{sv}"));
+    g_variant_builder_add(&opts_builder, "{sv}", "type",
             g_variant_new_string("command"));
+    GVariant *opts = g_variant_builder_end(&opts_builder);
 
     GError *err = NULL;
     g_dbus_connection_call_sync(
             d->conn->ctx->bus, BLUEZ_BUS_NAME, d->charPath,
             BLUEZ_GATT_CHAR_IFACE, "WriteValue",
-            g_variant_new("(@aya{sv})", d->payload,
-                    g_variant_builder_end(&opts)),
+            g_variant_new("(@ay@a{sv})", d->payload, opts),
             NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &err);
-    if (err != NULL) { g_error_free(err); }
+    if (err != NULL) {
+        fprintf(stderr, "[BLE] WriteValue on %s failed: %s\n",
+                d->charPath, err->message);
+        g_error_free(err);
+    }
 
     g_free(d->charPath);
     invoke_env_signal(env);
@@ -1038,14 +1069,20 @@ static gboolean do_read(gpointer user_data) {
     InvokeEnv *env = (InvokeEnv *) user_data;
     ReadData   *d  = (ReadData *) env->data;
 
-    GVariantBuilder opts;
-    g_variant_builder_init(&opts, G_VARIANT_TYPE("a{sv}"));
+    /*
+     * ReadValue signature: ReadValue(a{sv} options) → ay
+     * Pass an empty options dict.  Build it as a concrete GVariant* and
+     * pass it via @a{sv} so there is no ambiguity in argument parsing.
+     */
+    GVariantBuilder opts_builder;
+    g_variant_builder_init(&opts_builder, G_VARIANT_TYPE("a{sv}"));
+    GVariant *opts = g_variant_builder_end(&opts_builder);
 
     GError   *err   = NULL;
     GVariant *reply = g_dbus_connection_call_sync(
             d->conn->ctx->bus, BLUEZ_BUS_NAME, d->charPath,
             BLUEZ_GATT_CHAR_IFACE, "ReadValue",
-            g_variant_new("(a{sv})", g_variant_builder_end(&opts)),
+            g_variant_new("(@a{sv})", opts),
             G_VARIANT_TYPE("(ay)"),
             G_DBUS_CALL_FLAGS_NONE, -1, NULL, &err);
 
