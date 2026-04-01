@@ -760,16 +760,116 @@ static gboolean do_stop_scan(gpointer user_data) {
 
 /* — Connect ————————————————————————————————————————————————————————————— */
 
+/**
+ * State passed through the ServicesResolved wait machinery.
+ * Allocated on the stack of do_connect_step2; the subscription callback
+ * signals the cond when ServicesResolved flips to TRUE.
+ */
+typedef struct ServicesResolvedWait {
+    GMutex   mutex;
+    GCond    cond;
+    gboolean resolved;
+} ServicesResolvedWait;
+
+/**
+ * Signal handler for org.freedesktop.DBus.Properties.PropertiesChanged on
+ * the device object.  Wakes the waiter when ServicesResolved becomes TRUE.
+ *
+ * Runs on the GLib main-loop thread.
+ */
+static void on_services_resolved(GDBusConnection  *connection,
+                                 const gchar      *sender_name,
+                                 const gchar      *object_path,
+                                 const gchar      *interface_name,
+                                 const gchar      *signal_name,
+                                 GVariant         *parameters,
+                                 gpointer          user_data) {
+    (void) connection;
+    (void) sender_name;
+    (void) object_path;
+    (void) interface_name;
+    (void) signal_name;
+
+    ServicesResolvedWait *w = (ServicesResolvedWait *) user_data;
+
+    GVariant *iface_v       = g_variant_get_child_value(parameters, 0);
+    GVariant *changed_props = g_variant_get_child_value(parameters, 1);
+
+    const gchar *iface = g_variant_get_string(iface_v, NULL);
+    if (g_str_equal(iface, BLUEZ_DEVICE_IFACE)) {
+        GVariant *sr_v = g_variant_lookup_value(changed_props,
+                "ServicesResolved", G_VARIANT_TYPE_BOOLEAN);
+        if (sr_v != NULL) {
+            if (g_variant_get_boolean(sr_v)) {
+                g_mutex_lock(&w->mutex);
+                w->resolved = TRUE;
+                g_cond_signal(&w->cond);
+                g_mutex_unlock(&w->mutex);
+            }
+            g_variant_unref(sr_v);
+        }
+    }
+
+    g_variant_unref(iface_v);
+    g_variant_unref(changed_props);
+}
+
+/**
+ * Checks whether ServicesResolved is already TRUE on the device object by
+ * reading the property synchronously.  Must be called from the GLib thread.
+ *
+ * @param ctx        the BLE context
+ * @param devicePath BlueZ D-Bus object path of the device
+ * @return TRUE if ServicesResolved is already TRUE, FALSE otherwise
+ */
+static gboolean check_services_resolved(BleContext *ctx, const char *devicePath) {
+    GError   *err   = NULL;
+    GVariant *reply = g_dbus_connection_call_sync(
+            ctx->bus, BLUEZ_BUS_NAME, devicePath,
+            DBUS_PROPS_IFACE, "Get",
+            g_variant_new("(ss)", BLUEZ_DEVICE_IFACE, "ServicesResolved"),
+            G_VARIANT_TYPE("(v)"),
+            G_DBUS_CALL_FLAGS_NONE, -1, NULL, &err);
+
+    if (err != NULL) {
+        g_error_free(err);
+        return FALSE;
+    }
+
+    GVariant *outer = g_variant_get_child_value(reply, 0);
+    GVariant *inner = g_variant_get_variant(outer);
+    gboolean result = g_variant_get_boolean(inner);
+    g_variant_unref(inner);
+    g_variant_unref(outer);
+    g_variant_unref(reply);
+    return result;
+}
+
 typedef struct ConnectData {
     BleContext           *ctx;
     const char           *devicePath;
     BleConnectionContext *result;   /* NULL on failure */
 } ConnectData;
 
+/*
+ * do_connect runs entirely on the GLib main-loop thread (posted via
+ * g_main_context_invoke_full).  It:
+ *   1. Calls org.bluez.Device1.Connect (blocking, 30 s timeout).
+ *   2. Subscribes to PropertiesChanged on the device to watch ServicesResolved.
+ *   3. Checks ServicesResolved immediately (may already be TRUE on reconnect).
+ *   4. If not yet resolved, iterates ctx->mainCtx manually (releasing it to
+ *      signal handlers) until ServicesResolved fires or 30 s elapse.
+ *   5. Unsubscribes the watcher and calls discover_characteristics.
+ *
+ * Manual context iteration (step 4) is safe here because do_connect is itself
+ * a G_SOURCE_REMOVE callback — the GLib main loop is not re-entered; we drive
+ * it manually from inside the callback.
+ */
 static gboolean do_connect(gpointer user_data) {
     InvokeEnv   *env = (InvokeEnv *) user_data;
     ConnectData  *d  = (ConnectData *) env->data;
 
+    /* Step 1 — Connect */
     GError *err = NULL;
     g_dbus_connection_call_sync(
             d->ctx->bus, BLUEZ_BUS_NAME, d->devicePath,
@@ -781,18 +881,79 @@ static gboolean do_connect(gpointer user_data) {
                 d->devicePath, err->message);
         g_error_free(err);
         d->result = NULL;
-    } else {
-        BleConnectionContext *conn = g_new0(BleConnectionContext, 1);
-        conn->devicePath = g_strdup(d->devicePath);
-        conn->ctx        = d->ctx;
-        conn->charPaths  = g_hash_table_new_full(char_key_hash, char_key_equal,
-                char_key_free, g_free);
-        conn->notifySubs = g_hash_table_new_full(g_str_hash, g_str_equal,
-                g_free, NULL);
-        conn->selfPtr    = (jlong) (intptr_t) conn;
-        discover_characteristics(conn);
-        d->result = conn;
+        invoke_env_signal(env);
+        return G_SOURCE_REMOVE;
     }
+
+    /* Step 2 — Subscribe to PropertiesChanged to watch ServicesResolved */
+    ServicesResolvedWait w;
+    g_mutex_init(&w.mutex);
+    g_cond_init(&w.cond);
+    w.resolved = FALSE;
+
+    guint sub_id = g_dbus_connection_signal_subscribe(
+            d->ctx->bus, BLUEZ_BUS_NAME,
+            DBUS_PROPS_IFACE, "PropertiesChanged",
+            d->devicePath, NULL,
+            G_DBUS_SIGNAL_FLAGS_NONE,
+            on_services_resolved, &w, NULL);
+
+    /* Step 3 — Check if already resolved (reconnect case) */
+    if (!check_services_resolved(d->ctx, d->devicePath)) {
+        /*
+         * Step 4 — Drive the GLib main context manually until ServicesResolved
+         * fires or a 30-second deadline elapses.
+         *
+         * g_main_context_iteration(ctx->mainCtx, TRUE) blocks until the next
+         * event is ready on our dedicated context (not the default one), then
+         * dispatches it.  This allows the PropertiesChanged signal delivery
+         * (on_services_resolved) to run and signal w.cond.  After each
+         * iteration we check w.resolved under the mutex.
+         *
+         * Using may_block=TRUE is safe here because we are inside a
+         * G_SOURCE_REMOVE callback that was already dispatched; re-entering
+         * the context through iteration is explicitly supported by GLib.
+         */
+        gint64 deadline = g_get_monotonic_time() + 30LL * G_TIME_SPAN_SECOND;
+        g_mutex_lock(&w.mutex);
+        while (!w.resolved) {
+            if (g_get_monotonic_time() >= deadline) {
+                fprintf(stderr, "[BLE] ServicesResolved timeout for %s\n",
+                        d->devicePath);
+                break;
+            }
+            g_mutex_unlock(&w.mutex);
+            g_main_context_iteration(d->ctx->mainCtx, TRUE);
+            g_mutex_lock(&w.mutex);
+        }
+        g_mutex_unlock(&w.mutex);
+    }
+
+    /* Step 5 — Unsubscribe watcher */
+    g_dbus_connection_signal_unsubscribe(d->ctx->bus, sub_id);
+    g_mutex_clear(&w.mutex);
+    g_cond_clear(&w.cond);
+
+    /* Step 6 — Discover characteristics and build connection context */
+    BleConnectionContext *conn = g_new0(BleConnectionContext, 1);
+    conn->devicePath = g_strdup(d->devicePath);
+    conn->ctx        = d->ctx;
+    conn->charPaths  = g_hash_table_new_full(char_key_hash, char_key_equal,
+            char_key_free, g_free);
+    conn->notifySubs = g_hash_table_new_full(g_str_hash, g_str_equal,
+            g_free, NULL);
+    conn->selfPtr    = (jlong) (intptr_t) conn;
+    discover_characteristics(conn);
+
+    if (g_hash_table_size(conn->charPaths) == 0) {
+        fprintf(stderr, "[BLE] No characteristics discovered for %s\n",
+                d->devicePath);
+    } else {
+        fprintf(stderr, "[BLE] Discovered %u characteristic(s) for %s\n",
+                g_hash_table_size(conn->charPaths), d->devicePath);
+    }
+
+    d->result = conn;
 
     invoke_env_signal(env);
     return G_SOURCE_REMOVE;
