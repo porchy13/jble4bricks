@@ -242,6 +242,7 @@ public final class LinuxBleScanner implements BleScanner, LinuxBleNativeCallback
     CompletableFuture<LinuxBleConnection> connectDevice(final @NonNull String devicePath) {
         LOG.info(() -> "Connecting to device: " + devicePath);
         final long ptr = contextPtr;
+        final LinuxBleDevice knownDevice = knownDevices.get(devicePath);
         return CompletableFuture.supplyAsync(() -> {
             final long connPtr;
             try {
@@ -252,7 +253,9 @@ public final class LinuxBleScanner implements BleScanner, LinuxBleNativeCallback
                         new BleException("Connection to " + devicePath
                                 + " failed: " + e.getMessage(), e));
             }
-            final LinuxBleConnection conn = new LinuxBleConnection(connPtr, ptr, this);
+            final LinuxBleConnection conn = knownDevice != null
+                    ? new LinuxBleConnection(connPtr, ptr, this, knownDevice)
+                    : new LinuxBleConnection(connPtr, ptr, this);
             openConnections.put(connPtr, conn);
             LOG.info(() -> "Connected to device: " + devicePath
                     + " (connPtr=0x" + Long.toHexString(connPtr) + ")");

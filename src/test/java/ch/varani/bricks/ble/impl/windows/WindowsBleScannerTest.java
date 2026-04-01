@@ -450,4 +450,29 @@ class WindowsBleScannerTest {
             logger.setLevel(savedLevel);
         }
     }
+
+    /* ─────────────────────────────────────────────────────────────────────────
+       connectPeripheral — knownDevice != null branch
+       ───────────────────────────────────────────────────────────────────────── */
+
+    @Test
+    void connectPeripheral_withKnownDevice_returnsConnectionWithDevice() throws Exception {
+        /*
+         * Pre-populate knownDevices by simulating a scan result for "addr-x"
+         * before calling connectPeripheral.  This exercises the
+         * {@code knownDevice != null} branch of the ternary in connectPeripheral.
+         */
+        scanner.startScan(found::add).get();
+        scanner.onDeviceFound("addr-x", "DevX", -55, new byte[0]);
+
+        when(bridge.connect(CTX_PTR, "addr-x")).thenReturn(CONN_PTR);
+
+        final WindowsBleConnection conn = scanner.connectPeripheral("addr-x").get();
+
+        assertAll(
+            () -> assertNotNull(conn),
+            () -> assertEquals(CONN_PTR, conn.connectionPtr()),
+            () -> assertEquals(CTX_PTR, conn.contextPtr())
+        );
+    }
 }

@@ -47,15 +47,17 @@
  */
 typedef struct BleContext {
     GDBusConnection *bus;       /* D-Bus system bus connection              */
+    GMainContext    *mainCtx;   /* Dedicated GMainContext for the loop thread */
     GMainLoop       *loop;      /* GLib main loop driving all D-Bus signals */
     GThread         *loopThread;/* Thread running the GLib main loop        */
     JavaVM          *jvm;       /* Cached JVM pointer for AttachCurrentThread */
     jobject          callbacks; /* JNI global ref to LinuxBleNativeCallbacks */
     jmethodID        onDeviceFoundMid; /* LinuxBleNativeCallbacks.onDeviceFound */
     jmethodID        onNotificationMid;/* LinuxBleNativeCallbacks.onNotification */
-    GMutex           initMutex; /* Protects initDone                        */
+    GMutex           initMutex; /* Protects initDone / initError            */
     GCond            initCond;  /* Signalled when loop is running           */
     gboolean         initDone;  /* Set to TRUE once the loop is ready       */
+    gboolean         initError; /* Set to TRUE if bus connection failed     */
     gboolean         scanning;  /* Whether StartDiscovery was called        */
     guint            ifaceAddedSub; /* D-Bus signal subscription ID         */
 } BleContext;
@@ -494,8 +496,16 @@ static void on_interfaces_added(GDBusConnection  *connection,
 
 /**
  * Entry point for the GLib main-loop thread.
- * Signals ctx->initCond once the loop is running, then blocks in
- * g_main_loop_run() until g_main_loop_quit() is called from nativeDestroy.
+ *
+ * Opens the D-Bus system-bus connection from this thread so that it is
+ * bound to the thread-default GMainContext (ctx->mainCtx).  GDBus dispatches
+ * all signals — including PropertiesChanged — through the GMainContext that
+ * was the thread-default when the connection was created.  Creating the
+ * connection here ensures that signal callbacks fire on this loop thread.
+ *
+ * On success, sets ctx->initDone = TRUE and signals ctx->initCond.
+ * On D-Bus failure, sets ctx->initError = TRUE, leaves ctx->bus = NULL,
+ * and still signals ctx->initCond so that nativeInit can detect the error.
  *
  * @param data pointer to BleContext
  * @return NULL
@@ -503,13 +513,31 @@ static void on_interfaces_added(GDBusConnection  *connection,
 static gpointer run_main_loop(gpointer data) {
     BleContext *ctx = (BleContext *) data;
 
-    /* Signal that the loop is ready */
+    /* Push our dedicated context as the thread-default so that g_bus_get_sync
+     * and all subsequent D-Bus signal subscriptions use it. */
+    g_main_context_push_thread_default(ctx->mainCtx);
+
+    /* Open the D-Bus system-bus connection here, on the loop thread, so that
+     * GDBus binds it to ctx->mainCtx for signal dispatch. */
+    GError *bus_err = NULL;
+    ctx->bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, &bus_err);
+
     g_mutex_lock(&ctx->initMutex);
+    if (bus_err != NULL) {
+        fprintf(stderr, "[BLE] Failed to connect to D-Bus system bus: %s\n",
+                bus_err->message);
+        g_error_free(bus_err);
+        ctx->initError = TRUE;
+    }
     ctx->initDone = TRUE;
     g_cond_signal(&ctx->initCond);
     g_mutex_unlock(&ctx->initMutex);
 
-    g_main_loop_run(ctx->loop);
+    if (ctx->bus != NULL) {
+        g_main_loop_run(ctx->loop);
+    }
+
+    g_main_context_pop_thread_default(ctx->mainCtx);
     return NULL;
 }
 
@@ -539,33 +567,42 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeInit(
             "onNotification",
             "(JLjava/lang/String;Ljava/lang/String;[B)V");
 
-    /* Connect to the D-Bus system bus */
-    GError *err = NULL;
-    ctx->bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, &err);
-    if (err != NULL) {
-        g_error_free(err);
-        (*env)->DeleteGlobalRef(env, ctx->callbacks);
-        g_free(ctx);
-        return 0L;
-    }
-
-    /* Create the GLib main loop */
-    ctx->loop = g_main_loop_new(NULL, FALSE);
+    /*
+     * Create a dedicated GMainContext and GMainLoop for the loop thread.
+     * The D-Bus connection will be opened from the loop thread (run_main_loop)
+     * so that GDBus binds it to this context and dispatches all signals there.
+     */
+    ctx->mainCtx = g_main_context_new();
+    ctx->loop    = g_main_loop_new(ctx->mainCtx, FALSE);
 
     /* Initialise synchronisation primitives */
     g_mutex_init(&ctx->initMutex);
     g_cond_init(&ctx->initCond);
-    ctx->initDone = FALSE;
+    ctx->initDone  = FALSE;
+    ctx->initError = FALSE;
 
     /* Start the GLib main-loop thread */
     ctx->loopThread = g_thread_new("ble-linux-glib", run_main_loop, ctx);
 
-    /* Wait for the loop to be running */
+    /* Wait for the loop to be running (or to have failed) */
     g_mutex_lock(&ctx->initMutex);
     while (!ctx->initDone) {
         g_cond_wait(&ctx->initCond, &ctx->initMutex);
     }
     g_mutex_unlock(&ctx->initMutex);
+
+    if (ctx->initError) {
+        /* Bus connection failed — clean up and return 0 to Java */
+        g_main_loop_quit(ctx->loop);
+        g_thread_join(ctx->loopThread);
+        g_main_loop_unref(ctx->loop);
+        g_main_context_unref(ctx->mainCtx);
+        g_mutex_clear(&ctx->initMutex);
+        g_cond_clear(&ctx->initCond);
+        (*env)->DeleteGlobalRef(env, ctx->callbacks);
+        g_free(ctx);
+        return 0L;
+    }
 
     return (jlong) (intptr_t) ctx;
 }
@@ -1038,8 +1075,9 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeDestroy(
     /* Release D-Bus connection */
     g_object_unref(ctx->bus);
 
-    /* Release GLib main loop */
+    /* Release GLib main loop and context */
     g_main_loop_unref(ctx->loop);
+    g_main_context_unref(ctx->mainCtx);
 
     /* Release the JNI global ref to the callbacks object */
     (*env)->DeleteGlobalRef(env, ctx->callbacks);

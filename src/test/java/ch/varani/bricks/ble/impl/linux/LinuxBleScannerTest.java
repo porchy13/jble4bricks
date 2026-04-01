@@ -457,4 +457,30 @@ class LinuxBleScannerTest {
             logger.setLevel(savedLevel);
         }
     }
+
+    /* ─────────────────────────────────────────────────────────────────────────
+       connectDevice — knownDevice != null branch
+       ───────────────────────────────────────────────────────────────────────── */
+
+    @Test
+    void connectDevice_withKnownDevice_returnsConnectionWithDevice() throws Exception {
+        /*
+         * Pre-populate knownDevices by simulating a scan result for the target
+         * device path before calling connectDevice.  This exercises the
+         * {@code knownDevice != null} branch of the ternary in connectDevice.
+         */
+        final String devicePath = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_0A";
+        scanner.startScan(found::add).get();
+        scanner.onDeviceFound(devicePath, "DevX", -55, new byte[0]);
+
+        when(bridge.connect(CTX_PTR, devicePath)).thenReturn(CONN_PTR);
+
+        final LinuxBleConnection conn = scanner.connectDevice(devicePath).get();
+
+        assertAll(
+            () -> assertNotNull(conn),
+            () -> assertEquals(CONN_PTR, conn.connectionPtr()),
+            () -> assertEquals(CTX_PTR, conn.contextPtr())
+        );
+    }
 }

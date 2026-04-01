@@ -244,6 +244,7 @@ public final class WindowsBleScanner implements BleScanner, WindowsBleNativeCall
 
         LOG.info(() -> "Connecting to peripheral: " + deviceAddress);
         final long ptr = contextPtr;
+        final WindowsBleDevice knownDevice = knownDevices.get(deviceAddress);
         return CompletableFuture.supplyAsync(() -> {
             final long connPtr;
             try {
@@ -254,7 +255,9 @@ public final class WindowsBleScanner implements BleScanner, WindowsBleNativeCall
                         new BleException("Connection to " + deviceAddress
                                 + " failed: " + e.getMessage(), e));
             }
-            final WindowsBleConnection conn = new WindowsBleConnection(connPtr, ptr, this);
+            final WindowsBleConnection conn = knownDevice != null
+                    ? new WindowsBleConnection(connPtr, ptr, this, knownDevice)
+                    : new WindowsBleConnection(connPtr, ptr, this);
             openConnections.put(connPtr, conn);
             LOG.info(() -> "Connected to peripheral: " + deviceAddress
                     + " (connPtr=0x" + Long.toHexString(connPtr) + ")");
