@@ -83,13 +83,23 @@ typedef struct CharKey {
 } CharKey;
 
 /**
+ * Value stored in BleConnectionContext.charPaths for each discovered
+ * characteristic.  Bundles the D-Bus object path with the GATT Flags so
+ * that do_write can choose the ATT write type without an extra D-Bus round-trip.
+ */
+typedef struct CharEntry {
+    gchar    *dbuspath;              /* BlueZ D-Bus object path (owned) */
+    gboolean  supportsWriteCommand;  /* TRUE if Flags contains "write-without-response" */
+} CharEntry;
+
+/**
  * Holds all state for a single GATT connection to a remote device.
  * Heap-allocated in nativeConnect; freed in nativeDisconnect.
  */
 typedef struct BleConnectionContext {
     char        *devicePath;    /* BlueZ D-Bus object path of the device    */
     BleContext  *ctx;           /* Back-pointer to the owning BleContext     */
-    GHashTable  *charPaths;     /* CharKey* → gchar* (characteristic D-Bus path) */
+    GHashTable  *charPaths;     /* CharKey* → CharEntry* (characteristic metadata) */
     GHashTable  *notifySubs;    /* gchar* (char path) → guint (signal sub ID) */
     jlong        selfPtr;       /* This pointer cast to jlong (for callbacks) */
 } BleConnectionContext;
@@ -207,6 +217,13 @@ static void char_key_free(gpointer k) {
     g_free(key);
 }
 
+/** Frees a heap-allocated CharEntry. */
+static void char_entry_free(gpointer v) {
+    CharEntry *entry = (CharEntry *) v;
+    g_free(entry->dbuspath);
+    g_free(entry);
+}
+
 /* ──────────────────────────────────────────────────────────────────────────
    Internal helpers — characteristic path lookup
    ────────────────────────────────────────────────────────────────────────── */
@@ -285,12 +302,38 @@ static void discover_characteristics(BleConnectionContext *conn) {
                     if (svc_uuid_v != NULL) {
                         const gchar *svc_uuid = g_variant_get_string(svc_uuid_v, NULL);
 
+                        /*
+                         * Check whether this characteristic supports write-without-response
+                         * by inspecting the "Flags" property (type as — array of strings).
+                         * BlueZ sets "write-without-response" in Flags when the characteristic
+                         * has the ATT Write Command property (0x04).  We use this to pick the
+                         * correct ATT write type in do_write rather than hard-coding one type.
+                         */
+                        gboolean supports_cmd = FALSE;
+                        GVariant *flags_v = g_variant_lookup_value(char_props,
+                                "Flags", G_VARIANT_TYPE("as"));
+                        if (flags_v != NULL) {
+                            GVariantIter flags_iter;
+                            g_variant_iter_init(&flags_iter, flags_v);
+                            const gchar *flag;
+                            while (g_variant_iter_next(&flags_iter, "&s", &flag)) {
+                                if (g_str_equal(flag, "write-without-response")) {
+                                    supports_cmd = TRUE;
+                                    break;
+                                }
+                            }
+                            g_variant_unref(flags_v);
+                        }
+
                         CharKey *key = g_new(CharKey, 1);
                         key->serviceUuid        = g_utf8_strdown(svc_uuid, -1);
                         key->characteristicUuid = g_utf8_strdown(char_uuid, -1);
 
-                        g_hash_table_insert(conn->charPaths, key,
-                                g_strdup(obj_path));
+                        CharEntry *entry = g_new(CharEntry, 1);
+                        entry->dbuspath             = g_strdup(obj_path);
+                        entry->supportsWriteCommand = supports_cmd;
+
+                        g_hash_table_insert(conn->charPaths, key, entry);
 
                         g_variant_unref(svc_uuid_v);
                     }
@@ -311,22 +354,22 @@ static void discover_characteristics(BleConnectionContext *conn) {
 }
 
 /**
- * Looks up the D-Bus object path of a GATT characteristic given its service
- * UUID and characteristic UUID.
+ * Looks up the CharEntry for a GATT characteristic given its service UUID and
+ * characteristic UUID.
  *
  * @param conn           the connection context
  * @param serviceUuid    service UUID (UTF-8, lower-case)
  * @param charUuid       characteristic UUID (UTF-8, lower-case)
- * @return the D-Bus object path, or NULL if not found
+ * @return the CharEntry, or NULL if not found
  */
-static const gchar *lookup_char_path(BleConnectionContext *conn,
-                                     const gchar *serviceUuid,
-                                     const gchar *charUuid) {
+static const CharEntry *lookup_char_entry(BleConnectionContext *conn,
+                                          const gchar *serviceUuid,
+                                          const gchar *charUuid) {
     CharKey key;
     /* cast away const for lookup — hash table only reads the key */
     key.serviceUuid        = (gchar *) serviceUuid;
     key.characteristicUuid = (gchar *) charUuid;
-    return (const gchar *) g_hash_table_lookup(conn->charPaths, &key);
+    return (const CharEntry *) g_hash_table_lookup(conn->charPaths, &key);
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -392,7 +435,8 @@ static void on_properties_changed(GDBusConnection  *connection,
         gpointer key_ptr, val_ptr;
         g_hash_table_iter_init(&it, conn->charPaths);
         while (g_hash_table_iter_next(&it, &key_ptr, &val_ptr)) {
-            if (g_str_equal((const gchar *) val_ptr, object_path)) {
+            CharEntry *entry = (CharEntry *) val_ptr;
+            if (g_str_equal(entry->dbuspath, object_path)) {
                 CharKey *k = (CharKey *) key_ptr;
                 svc_uuid   = k->serviceUuid;
                 char_uuid  = k->characteristicUuid;
@@ -957,7 +1001,7 @@ static gboolean do_connect(gpointer user_data) {
     conn->devicePath = g_strdup(d->devicePath);
     conn->ctx        = d->ctx;
     conn->charPaths  = g_hash_table_new_full(char_key_hash, char_key_equal,
-            char_key_free, g_free);
+            char_key_free, char_entry_free);
     conn->notifySubs = g_hash_table_new_full(g_str_hash, g_str_equal,
             g_free, NULL);
     conn->selfPtr    = (jlong) (intptr_t) conn;
@@ -1017,8 +1061,9 @@ static gboolean do_disconnect(gpointer user_data) {
 
 typedef struct WriteData {
     BleConnectionContext *conn;
-    gchar                *charPath;   /* heap copy; freed here */
-    GVariant             *payload;    /* floating → consumed by call */
+    gchar                *charPath;              /* heap copy; freed here */
+    gboolean              supportsWriteCommand;  /* from CharEntry at call site */
+    GVariant             *payload;               /* floating → consumed by call */
 } WriteData;
 
 static gboolean do_write(gpointer user_data) {
@@ -1027,17 +1072,25 @@ static gboolean do_write(gpointer user_data) {
 
     /*
      * WriteValue signature: WriteValue(ay value, a{sv} options)
-     * BlueZ GATT characteristic interface expects the tuple (ay, a{sv}).
-     * Build the options dict first as a fully-formed GVariant* so that we
-     * can pass both arguments via the @ay and @a{sv} format tokens.
      *
-     * The "type" option value "command" requests write-without-response (ATT
-     * command PDU).  Other valid values are "request" (default) and "reliable".
+     * The "type" option controls the ATT-layer write PDU:
+     *   "command"  — ATT Write Command (opcode 0x52, write-without-response)
+     *   "request"  — ATT Write Request (opcode 0x12, confirmed write)
+     *
+     * We select "command" only when the characteristic was discovered with
+     * the "write-without-response" flag (i.e. supportsWriteCommand == TRUE),
+     * mirroring CoreBluetooth's automatic behaviour on macOS.  Characteristics
+     * that only expose "write" (confirmed write) must use "request"; sending
+     * a Write Command to such a characteristic produces a silent error on many
+     * hubs (WeDo 2.0, City Hub) because the ATT MTU is negotiated for
+     * confirmed writes and the hub simply discards the unconfirmed PDU.
      */
+    const gchar *write_type = d->supportsWriteCommand ? "command" : "request";
+
     GVariantBuilder opts_builder;
     g_variant_builder_init(&opts_builder, G_VARIANT_TYPE("a{sv}"));
     g_variant_builder_add(&opts_builder, "{sv}", "type",
-            g_variant_new_string("command"));
+            g_variant_new_string(write_type));
     GVariant *opts = g_variant_builder_end(&opts_builder);
 
     GError *err = NULL;
@@ -1047,8 +1100,8 @@ static gboolean do_write(gpointer user_data) {
             g_variant_new("(@ay@a{sv})", d->payload, opts),
             NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &err);
     if (err != NULL) {
-        fprintf(stderr, "[BLE] WriteValue on %s failed: %s\n",
-                d->charPath, err->message);
+        fprintf(stderr, "[BLE] WriteValue (%s) on %s failed: %s\n",
+                write_type, d->charPath, err->message);
         g_error_free(err);
     }
 
@@ -1352,13 +1405,13 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithoutResp
 
     gchar *svc_lower  = g_utf8_strdown(svc_uuid,  -1);
     gchar *char_lower = g_utf8_strdown(char_uuid, -1);
-    const gchar *char_path = lookup_char_path(conn, svc_lower, char_lower);
+    const CharEntry *entry = lookup_char_entry(conn, svc_lower, char_lower);
     g_free(svc_lower);
     g_free(char_lower);
     (*env)->ReleaseStringUTFChars(env, serviceUuid,        svc_uuid);
     (*env)->ReleaseStringUTFChars(env, characteristicUuid, char_uuid);
 
-    if (char_path == NULL) { return; }
+    if (entry == NULL) { return; }
 
     jsize  len   = (*env)->GetArrayLength(env, data);
     jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
@@ -1366,7 +1419,7 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithoutResp
             bytes, (gsize) len, sizeof(guint8));
     (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
 
-    WriteData wd = { conn, g_strdup(char_path), payload };
+    WriteData wd = { conn, g_strdup(entry->dbuspath), entry->supportsWriteCommand, payload };
     InvokeEnv inv;
     invoke_env_init(&inv, &wd);
     g_main_context_invoke_full(conn->ctx->mainCtx, G_PRIORITY_DEFAULT,
@@ -1397,15 +1450,15 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeReadCharacterist
 
     gchar *svc_lower  = g_utf8_strdown(svc_uuid,  -1);
     gchar *char_lower = g_utf8_strdown(char_uuid, -1);
-    const gchar *char_path = lookup_char_path(conn, svc_lower, char_lower);
+    const CharEntry *entry = lookup_char_entry(conn, svc_lower, char_lower);
     g_free(svc_lower);
     g_free(char_lower);
     (*env)->ReleaseStringUTFChars(env, serviceUuid,        svc_uuid);
     (*env)->ReleaseStringUTFChars(env, characteristicUuid, char_uuid);
 
-    if (char_path == NULL) { return NULL; }
+    if (entry == NULL) { return NULL; }
 
-    ReadData rd = { conn, g_strdup(char_path), NULL };
+    ReadData rd = { conn, g_strdup(entry->dbuspath), NULL };
     InvokeEnv inv;
     invoke_env_init(&inv, &rd);
     g_main_context_invoke_full(conn->ctx->mainCtx, G_PRIORITY_DEFAULT,
@@ -1446,15 +1499,15 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeSetNotify(
 
     gchar *svc_lower  = g_utf8_strdown(svc_uuid,  -1);
     gchar *char_lower = g_utf8_strdown(char_uuid, -1);
-    const gchar *char_path = lookup_char_path(conn, svc_lower, char_lower);
+    const CharEntry *entry = lookup_char_entry(conn, svc_lower, char_lower);
     g_free(svc_lower);
     g_free(char_lower);
     (*env)->ReleaseStringUTFChars(env, serviceUuid,        svc_uuid);
     (*env)->ReleaseStringUTFChars(env, characteristicUuid, char_uuid);
 
-    if (char_path == NULL) { return; }
+    if (entry == NULL) { return; }
 
-    SetNotifyData snd = { conn, g_strdup(char_path), enable == JNI_TRUE };
+    SetNotifyData snd = { conn, g_strdup(entry->dbuspath), enable == JNI_TRUE };
     InvokeEnv inv;
     invoke_env_init(&inv, &snd);
     g_main_context_invoke_full(conn->ctx->mainCtx, G_PRIORITY_DEFAULT,
