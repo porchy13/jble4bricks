@@ -88,6 +88,13 @@ public final class NativeLibraryLoader {
     /**
      * Builds the JAR-internal resource path for the given library name.
      *
+     * <p>The file name is constructed as {@code lib<name>.<ext>} where
+     * {@code <ext>} is derived from {@code os.name} via {@link #libExtension()}.
+     * {@link System#mapLibraryName(String)} is intentionally <em>not</em> used
+     * here because it always uses the JVM host OS extension (e.g. {@code .so}
+     * on Linux), which would break when {@code os.name} is overridden in tests
+     * to simulate a different target platform.
+     *
      * <p>Example on macOS Apple Silicon:
      * {@code /natives/macos/aarch64/libble-macos.dylib}
      *
@@ -96,7 +103,7 @@ public final class NativeLibraryLoader {
      */
     static String buildResourcePath(final String libraryName) {
         return "/natives/" + osName() + "/" + archName()
-                + "/" + System.mapLibraryName(libraryName);
+                + "/lib" + libraryName + "." + libExtension();
     }
 
     /**

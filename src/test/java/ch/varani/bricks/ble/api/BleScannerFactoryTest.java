@@ -6,6 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
@@ -16,6 +19,10 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.MockedStatic;
+
+import ch.varani.bricks.ble.impl.linux.LinuxBleScanner;
+import ch.varani.bricks.ble.util.NativeLibraryLoader;
 
 /**
  * Unit tests for {@link BleScannerFactory}.
@@ -120,6 +127,31 @@ class BleScannerFactoryTest {
     @DisabledOnOs(OS.MAC)
     void create_foreignMacOs_throwsBleExceptionBecauseNativeLibraryAbsent() {
         assertForeignOsThrows("Mac OS X");
+    }
+
+    /**
+     * Verifies the {@code osName.contains("nux")} branch of the Linux detection
+     * in {@link BleScannerFactory#create()}.
+     *
+     * <p>{@code "gnunux"} contains {@code "nux"} but not {@code "linux"}, so it
+     * exercises the right-hand side of the {@code ||} expression that guards the
+     * {@link LinuxBleScanner} instantiation path.  {@link NativeLibraryLoader#load}
+     * is stubbed to a no-op so that the test succeeds on all platforms regardless
+     * of whether a native Linux library is present in the JAR.
+     */
+    @Test
+    void create_nuxVariant_exercisesRightHandLinuxBranch() {
+        final String saved = System.getProperty("os.name");
+        try (MockedStatic<NativeLibraryLoader> loaderMock =
+                mockStatic(NativeLibraryLoader.class, CALLS_REAL_METHODS)) {
+            loaderMock.when(() -> NativeLibraryLoader.load(anyString()))
+                    .thenAnswer(inv -> null);
+            System.setProperty("os.name", "gnunux");
+            final BleScanner scanner = assertDoesNotThrow(BleScannerFactory::create);
+            assertInstanceOf(LinuxBleScanner.class, scanner);
+        } finally {
+            System.setProperty("os.name", saved);
+        }
     }
 
     /**
