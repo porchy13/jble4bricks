@@ -2,9 +2,21 @@
  * BleBridge.c — Linux BlueZ BLE bridge implementation.
  *
  * Uses GLib / GDBus to communicate with BlueZ over the D-Bus system bus.
- * A dedicated GLib main loop thread handles all D-Bus signal callbacks.
- * JNI callbacks into Java fire from that thread after
- * AttachCurrentThreadAsDaemon / DetachCurrentThread guards.
+ * A dedicated GLib main loop thread owns the D-Bus connection and handles
+ * all D-Bus signal callbacks.
+ *
+ * Threading model
+ * ───────────────
+ * All D-Bus operations (call_sync, signal_subscribe, signal_unsubscribe) are
+ * executed on the GLib main-loop thread via g_main_context_invoke_full().
+ * JNI entry points post a work item and then block on a GMutex/GCond pair
+ * until the loop thread completes the work and signals the result.
+ * This eliminates the cross-thread GDBus deadlock that arises when
+ * g_dbus_connection_call_sync() is called from a thread that does not own
+ * the GMainContext that the connection was created on.
+ *
+ * JNI callbacks (onDeviceFound, onNotification) fire from the GLib
+ * main-loop thread after AttachCurrentThreadAsDaemon / DetachCurrentThread.
  *
  * BlueZ D-Bus interfaces used:
  *   org.freedesktop.DBus.ObjectManager  — GetManagedObjects, InterfacesAdded
@@ -46,20 +58,20 @@
  * Heap-allocated in nativeInit; freed in nativeDestroy.
  */
 typedef struct BleContext {
-    GDBusConnection *bus;       /* D-Bus system bus connection              */
-    GMainContext    *mainCtx;   /* Dedicated GMainContext for the loop thread */
-    GMainLoop       *loop;      /* GLib main loop driving all D-Bus signals */
-    GThread         *loopThread;/* Thread running the GLib main loop        */
-    JavaVM          *jvm;       /* Cached JVM pointer for AttachCurrentThread */
-    jobject          callbacks; /* JNI global ref to LinuxBleNativeCallbacks */
-    jmethodID        onDeviceFoundMid; /* LinuxBleNativeCallbacks.onDeviceFound */
-    jmethodID        onNotificationMid;/* LinuxBleNativeCallbacks.onNotification */
-    GMutex           initMutex; /* Protects initDone / initError            */
-    GCond            initCond;  /* Signalled when loop is running           */
-    gboolean         initDone;  /* Set to TRUE once the loop is ready       */
-    gboolean         initError; /* Set to TRUE if bus connection failed     */
-    gboolean         scanning;  /* Whether StartDiscovery was called        */
-    guint            ifaceAddedSub; /* D-Bus signal subscription ID         */
+    GDBusConnection *bus;            /* D-Bus system bus connection (loop-thread owned) */
+    GMainContext    *mainCtx;        /* Dedicated GMainContext for the loop thread      */
+    GMainLoop       *loop;           /* GLib main loop driving all D-Bus signals        */
+    GThread         *loopThread;     /* Thread running the GLib main loop               */
+    JavaVM          *jvm;            /* Cached JVM pointer for AttachCurrentThread      */
+    jobject          callbacks;      /* JNI global ref to LinuxBleNativeCallbacks       */
+    jmethodID        onDeviceFoundMid;  /* LinuxBleNativeCallbacks.onDeviceFound        */
+    jmethodID        onNotificationMid; /* LinuxBleNativeCallbacks.onNotification       */
+    GMutex           initMutex;      /* Protects initDone / initError                   */
+    GCond            initCond;       /* Signalled when loop is running                  */
+    gboolean         initDone;       /* Set to TRUE once the loop is ready              */
+    gboolean         initError;      /* Set to TRUE if bus connection failed            */
+    gboolean         scanning;       /* Whether StartDiscovery was called               */
+    guint            ifaceAddedSub;  /* D-Bus signal subscription ID                    */
 } BleContext;
 
 /**
@@ -77,15 +89,71 @@ typedef struct CharKey {
 typedef struct BleConnectionContext {
     char        *devicePath;    /* BlueZ D-Bus object path of the device    */
     BleContext  *ctx;           /* Back-pointer to the owning BleContext     */
-    GMutex       opMutex;       /* Protects lastOpResult / opDone            */
-    GCond        opCond;        /* Signalled when an async D-Bus op finishes */
-    GByteArray  *lastReadValue; /* Buffer for the last ReadValue result      */
-    gboolean     lastOpError;   /* TRUE if the last op returned an error     */
-    gboolean     opDone;        /* Set to TRUE when async op completes       */
     GHashTable  *charPaths;     /* CharKey* → gchar* (characteristic D-Bus path) */
     GHashTable  *notifySubs;    /* gchar* (char path) → guint (signal sub ID) */
     jlong        selfPtr;       /* This pointer cast to jlong (for callbacks) */
 } BleConnectionContext;
+
+/* ──────────────────────────────────────────────────────────────────────────
+   Invoke-on-loop-thread helpers
+   ────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Generic synchronisation envelope used to hand work to the GLib main-loop
+ * thread and collect the result.  The calling thread posts the work via
+ * g_main_context_invoke_full(), then waits on invoke_cond.  The loop thread
+ * executes the work function, stores any result in the envelope, sets
+ * invoke_done = TRUE, and signals invoke_cond.
+ */
+typedef struct InvokeEnv {
+    GMutex    mutex;
+    GCond     cond;
+    gboolean  done;
+    gpointer  data;   /* caller-supplied payload (work-specific struct)     */
+} InvokeEnv;
+
+/**
+ * Initialises an InvokeEnv on the stack or heap.
+ *
+ * @param env the envelope to initialise
+ * @param data caller-supplied payload pointer
+ */
+static void invoke_env_init(InvokeEnv *env, gpointer data) {
+    g_mutex_init(&env->mutex);
+    g_cond_init(&env->cond);
+    env->done = FALSE;
+    env->data = data;
+}
+
+/**
+ * Signals completion from the loop thread, then clears the envelope's
+ * synchronisation primitives.  Must be called exactly once per invoke_env_init.
+ *
+ * @param env the envelope to signal and clear
+ */
+static void invoke_env_signal(InvokeEnv *env) {
+    g_mutex_lock(&env->mutex);
+    env->done = TRUE;
+    g_cond_signal(&env->cond);
+    g_mutex_unlock(&env->mutex);
+}
+
+/**
+ * Waits on an InvokeEnv until the loop thread signals completion.
+ * Also clears the synchronisation primitives.
+ * Must be called from the thread that called invoke_env_init().
+ *
+ * @param env the envelope to wait on
+ */
+static void invoke_env_wait(InvokeEnv *env) {
+    g_mutex_lock(&env->mutex);
+    while (!env->done) {
+        g_cond_wait(&env->cond, &env->mutex);
+    }
+    g_mutex_unlock(&env->mutex);
+    g_mutex_clear(&env->mutex);
+    g_cond_clear(&env->cond);
+}
 
 /* ──────────────────────────────────────────────────────────────────────────
    Internal helpers — JNI thread attach/detach
@@ -147,6 +215,8 @@ static void char_key_free(gpointer k) {
  * Queries org.freedesktop.DBus.ObjectManager.GetManagedObjects on BlueZ and
  * populates conn->charPaths with (serviceUuid, charUuid) → D-Bus path entries
  * for all characteristics belonging to the given device.
+ *
+ * Must be called from the GLib main-loop thread.
  *
  * @param conn the connection context to populate
  */
@@ -268,6 +338,8 @@ static const gchar *lookup_char_path(BleConnectionContext *conn,
  * GattCharacteristic1 object.  Extracts the "Value" property change and
  * calls LinuxBleNativeCallbacks.onNotification() on the Java side.
  *
+ * Runs on the GLib main-loop thread.
+ *
  * D-Bus signal: org.freedesktop.DBus.Properties.PropertiesChanged
  * Sender:       org.bluez
  * Interface:    org.bluez.GattCharacteristic1
@@ -306,12 +378,7 @@ static void on_properties_changed(GDBusConnection  *connection,
     }
 
     GVariant *value_v = g_variant_lookup_value(changed_props, "Value",
-            G_VARIANT_TYPE_BYTESTRING);
-    if (value_v == NULL) {
-        /* Also check ay (array of bytes) as BlueZ may use either */
-        value_v = g_variant_lookup_value(changed_props, "Value",
-                G_VARIANT_TYPE("ay"));
-    }
+            G_VARIANT_TYPE("ay"));
 
     if (value_v != NULL) {
         gsize   len  = 0;
@@ -372,8 +439,9 @@ static void on_properties_changed(GDBusConnection  *connection,
  * callback.  Called both from on_interfaces_added (new advertisement) and
  * from emit_cached_devices (pre-existing BlueZ object tree entries).
  *
- * Attaches the calling thread to the JVM, fires the callback, then detaches.
- * No-op if the JNI attach fails.
+ * Must be called from the GLib main-loop thread (or with the loop thread
+ * attached to the JVM).  Attaches the current thread to the JVM, fires the
+ * callback, then detaches.  No-op if the JNI attach fails.
  *
  * @param ctx      the BLE context whose callback should be fired
  * @param dev_path BlueZ D-Bus object path of the device
@@ -462,13 +530,9 @@ static void report_device(BleContext *ctx,
 
 /**
  * Walks the BlueZ object tree via GetManagedObjects and reports every
- * org.bluez.Device1 object that is already known to BlueZ (i.e. was seen in a
- * previous scan or is currently advertising).
+ * org.bluez.Device1 object that is already known to BlueZ.
  *
- * This is called at scan start so that callers do not miss devices that were
- * cached by BlueZ before the current scan began.  BlueZ only emits
- * InterfacesAdded for genuinely new objects; cached devices are never
- * re-advertised via that signal.
+ * Must be called from the GLib main-loop thread.
  *
  * @param ctx the BLE context
  */
@@ -524,6 +588,8 @@ static void emit_cached_devices(BleContext *ctx) {
  * If the object implements org.bluez.Device1, calls
  * LinuxBleNativeCallbacks.onDeviceFound() on the Java side.
  *
+ * Runs on the GLib main-loop thread.
+ *
  * D-Bus signal: org.freedesktop.DBus.ObjectManager.InterfacesAdded
  * Sender:       org.bluez
  * Signal body:  (oa{sa{sv}})  object_path, interfaces_and_props
@@ -575,14 +641,12 @@ static void on_interfaces_added(GDBusConnection  *connection,
  * Entry point for the GLib main-loop thread.
  *
  * Opens the D-Bus system-bus connection from this thread so that it is
- * bound to the thread-default GMainContext (ctx->mainCtx).  GDBus dispatches
- * all signals — including PropertiesChanged — through the GMainContext that
- * was the thread-default when the connection was created.  Creating the
- * connection here ensures that signal callbacks fire on this loop thread.
+ * bound to ctx->mainCtx.  GDBus dispatches all signals — including
+ * PropertiesChanged — through the GMainContext that was the thread-default
+ * when the connection was created.
  *
- * On success, sets ctx->initDone = TRUE and signals ctx->initCond.
- * On D-Bus failure, sets ctx->initError = TRUE, leaves ctx->bus = NULL,
- * and still signals ctx->initCond so that nativeInit can detect the error.
+ * All D-Bus method calls from JNI entry points are dispatched here via
+ * g_main_context_invoke_full() to avoid cross-context deadlocks.
  *
  * @param data pointer to BleContext
  * @return NULL
@@ -619,6 +683,281 @@ static gpointer run_main_loop(gpointer data) {
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
+   Work items dispatched to the GLib main-loop thread
+   ────────────────────────────────────────────────────────────────────────── */
+
+/* — StartScan ——————————————————————————————————————————————————————————— */
+
+typedef struct StartScanData {
+    BleContext *ctx;
+    gboolean    ok;
+} StartScanData;
+
+static gboolean do_start_scan(gpointer user_data) {
+    InvokeEnv    *env  = (InvokeEnv *) user_data;
+    StartScanData *d   = (StartScanData *) env->data;
+    BleContext   *ctx  = d->ctx;
+
+    ctx->ifaceAddedSub = g_dbus_connection_signal_subscribe(
+            ctx->bus,
+            BLUEZ_BUS_NAME,
+            DBUS_OM_IFACE,
+            "InterfacesAdded",
+            NULL,
+            NULL,
+            G_DBUS_SIGNAL_FLAGS_NONE,
+            on_interfaces_added,
+            ctx,
+            NULL);
+
+    GError *err = NULL;
+    g_dbus_connection_call_sync(
+            ctx->bus, BLUEZ_BUS_NAME, BLUEZ_ADAPTER_PATH,
+            BLUEZ_ADAPTER_IFACE, "StartDiscovery",
+            NULL, NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &err);
+
+    if (err != NULL) {
+        fprintf(stderr, "[BLE] StartDiscovery failed: %s\n", err->message);
+        g_error_free(err);
+        d->ok = FALSE;
+    } else {
+        ctx->scanning = TRUE;
+        d->ok = TRUE;
+        /*
+         * BlueZ only emits InterfacesAdded for genuinely new D-Bus objects.
+         * Devices already in the BlueZ object tree will never trigger it.
+         * Walk the current tree and report every cached Device1 immediately.
+         */
+        emit_cached_devices(ctx);
+    }
+
+    invoke_env_signal(env);
+    return G_SOURCE_REMOVE;
+}
+
+/* — StopScan ———————————————————————————————————————————————————————————— */
+
+static gboolean do_stop_scan(gpointer user_data) {
+    InvokeEnv  *env = (InvokeEnv *) user_data;
+    BleContext *ctx = (BleContext *) env->data;
+
+    if (ctx->ifaceAddedSub != 0) {
+        g_dbus_connection_signal_unsubscribe(ctx->bus, ctx->ifaceAddedSub);
+        ctx->ifaceAddedSub = 0;
+    }
+
+    GError *err = NULL;
+    g_dbus_connection_call_sync(
+            ctx->bus, BLUEZ_BUS_NAME, BLUEZ_ADAPTER_PATH,
+            BLUEZ_ADAPTER_IFACE, "StopDiscovery",
+            NULL, NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &err);
+    if (err != NULL) { g_error_free(err); }
+    ctx->scanning = FALSE;
+
+    invoke_env_signal(env);
+    return G_SOURCE_REMOVE;
+}
+
+/* — Connect ————————————————————————————————————————————————————————————— */
+
+typedef struct ConnectData {
+    BleContext           *ctx;
+    const char           *devicePath;
+    BleConnectionContext *result;   /* NULL on failure */
+} ConnectData;
+
+static gboolean do_connect(gpointer user_data) {
+    InvokeEnv   *env = (InvokeEnv *) user_data;
+    ConnectData  *d  = (ConnectData *) env->data;
+
+    GError *err = NULL;
+    g_dbus_connection_call_sync(
+            d->ctx->bus, BLUEZ_BUS_NAME, d->devicePath,
+            BLUEZ_DEVICE_IFACE, "Connect",
+            NULL, NULL, G_DBUS_CALL_FLAGS_NONE, 30000, NULL, &err);
+
+    if (err != NULL) {
+        fprintf(stderr, "[BLE] Connect to %s failed: %s\n",
+                d->devicePath, err->message);
+        g_error_free(err);
+        d->result = NULL;
+    } else {
+        BleConnectionContext *conn = g_new0(BleConnectionContext, 1);
+        conn->devicePath = g_strdup(d->devicePath);
+        conn->ctx        = d->ctx;
+        conn->charPaths  = g_hash_table_new_full(char_key_hash, char_key_equal,
+                char_key_free, g_free);
+        conn->notifySubs = g_hash_table_new_full(g_str_hash, g_str_equal,
+                g_free, NULL);
+        conn->selfPtr    = (jlong) (intptr_t) conn;
+        discover_characteristics(conn);
+        d->result = conn;
+    }
+
+    invoke_env_signal(env);
+    return G_SOURCE_REMOVE;
+}
+
+/* — Disconnect —————————————————————————————————————————————————————————— */
+
+typedef struct DisconnectData {
+    BleContext           *ctx;
+    BleConnectionContext *conn;
+} DisconnectData;
+
+static gboolean do_disconnect(gpointer user_data) {
+    InvokeEnv      *env = (InvokeEnv *) user_data;
+    DisconnectData  *d  = (DisconnectData *) env->data;
+
+    /* Unsubscribe all notification signal subscriptions */
+    GHashTableIter it;
+    gpointer key_ptr, val_ptr;
+    g_hash_table_iter_init(&it, d->conn->notifySubs);
+    while (g_hash_table_iter_next(&it, &key_ptr, &val_ptr)) {
+        guint sub_id = GPOINTER_TO_UINT(val_ptr);
+        g_dbus_connection_signal_unsubscribe(d->ctx->bus, sub_id);
+    }
+
+    GError *err = NULL;
+    g_dbus_connection_call_sync(
+            d->ctx->bus, BLUEZ_BUS_NAME, d->conn->devicePath,
+            BLUEZ_DEVICE_IFACE, "Disconnect",
+            NULL, NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &err);
+    if (err != NULL) { g_error_free(err); }
+
+    g_hash_table_destroy(d->conn->charPaths);
+    g_hash_table_destroy(d->conn->notifySubs);
+    g_free(d->conn->devicePath);
+    g_free(d->conn);
+
+    invoke_env_signal(env);
+    return G_SOURCE_REMOVE;
+}
+
+/* — WriteWithoutResponse ————————————————————————————————————————————————— */
+
+typedef struct WriteData {
+    BleConnectionContext *conn;
+    gchar                *charPath;   /* heap copy; freed here */
+    GVariant             *payload;    /* floating → consumed by call */
+} WriteData;
+
+static gboolean do_write(gpointer user_data) {
+    InvokeEnv *env = (InvokeEnv *) user_data;
+    WriteData  *d  = (WriteData *) env->data;
+
+    GVariantBuilder opts;
+    g_variant_builder_init(&opts, G_VARIANT_TYPE("a{sv}"));
+    g_variant_builder_add(&opts, "{sv}", "type",
+            g_variant_new_string("command"));
+
+    GError *err = NULL;
+    g_dbus_connection_call_sync(
+            d->conn->ctx->bus, BLUEZ_BUS_NAME, d->charPath,
+            BLUEZ_GATT_CHAR_IFACE, "WriteValue",
+            g_variant_new("(@aya{sv})", d->payload,
+                    g_variant_builder_end(&opts)),
+            NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &err);
+    if (err != NULL) { g_error_free(err); }
+
+    g_free(d->charPath);
+    invoke_env_signal(env);
+    return G_SOURCE_REMOVE;
+}
+
+/* — ReadCharacteristic —————————————————————————————————————————————————— */
+
+typedef struct ReadData {
+    BleConnectionContext *conn;
+    gchar                *charPath;   /* heap copy; freed here */
+    GByteArray           *result;     /* heap-allocated; caller frees        */
+} ReadData;
+
+static gboolean do_read(gpointer user_data) {
+    InvokeEnv *env = (InvokeEnv *) user_data;
+    ReadData   *d  = (ReadData *) env->data;
+
+    GVariantBuilder opts;
+    g_variant_builder_init(&opts, G_VARIANT_TYPE("a{sv}"));
+
+    GError   *err   = NULL;
+    GVariant *reply = g_dbus_connection_call_sync(
+            d->conn->ctx->bus, BLUEZ_BUS_NAME, d->charPath,
+            BLUEZ_GATT_CHAR_IFACE, "ReadValue",
+            g_variant_new("(a{sv})", g_variant_builder_end(&opts)),
+            G_VARIANT_TYPE("(ay)"),
+            G_DBUS_CALL_FLAGS_NONE, -1, NULL, &err);
+
+    if (err != NULL) {
+        g_error_free(err);
+        d->result = NULL;
+    } else {
+        GVariant *bytes_v = g_variant_get_child_value(reply, 0);
+        gsize len = 0;
+        const guint8 *raw = g_variant_get_fixed_array(bytes_v, &len, sizeof(guint8));
+        d->result = g_byte_array_new();
+        if (raw != NULL && len > 0) {
+            g_byte_array_append(d->result, raw, (guint) len);
+        }
+        g_variant_unref(bytes_v);
+        g_variant_unref(reply);
+    }
+
+    g_free(d->charPath);
+    invoke_env_signal(env);
+    return G_SOURCE_REMOVE;
+}
+
+/* — SetNotify ——————————————————————————————————————————————————————————— */
+
+typedef struct SetNotifyData {
+    BleConnectionContext *conn;
+    gchar                *charPath;   /* heap copy; freed here */
+    gboolean              enable;
+} SetNotifyData;
+
+static gboolean do_set_notify(gpointer user_data) {
+    InvokeEnv     *env = (InvokeEnv *) user_data;
+    SetNotifyData  *d  = (SetNotifyData *) env->data;
+
+    if (d->enable) {
+        guint sub_id = g_dbus_connection_signal_subscribe(
+                d->conn->ctx->bus, BLUEZ_BUS_NAME,
+                DBUS_PROPS_IFACE, "PropertiesChanged",
+                d->charPath, BLUEZ_GATT_CHAR_IFACE,
+                G_DBUS_SIGNAL_FLAGS_NONE,
+                on_properties_changed, d->conn, NULL);
+        g_hash_table_insert(d->conn->notifySubs,
+                g_strdup(d->charPath), GUINT_TO_POINTER(sub_id));
+
+        GError *err = NULL;
+        g_dbus_connection_call_sync(
+                d->conn->ctx->bus, BLUEZ_BUS_NAME, d->charPath,
+                BLUEZ_GATT_CHAR_IFACE, "StartNotify",
+                NULL, NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &err);
+        if (err != NULL) { g_error_free(err); }
+    } else {
+        gpointer sub_ptr = g_hash_table_lookup(d->conn->notifySubs, d->charPath);
+        if (sub_ptr != NULL) {
+            guint sub_id = GPOINTER_TO_UINT(sub_ptr);
+            g_dbus_connection_signal_unsubscribe(d->conn->ctx->bus, sub_id);
+            g_hash_table_remove(d->conn->notifySubs, d->charPath);
+        }
+
+        GError *err = NULL;
+        g_dbus_connection_call_sync(
+                d->conn->ctx->bus, BLUEZ_BUS_NAME, d->charPath,
+                BLUEZ_GATT_CHAR_IFACE, "StopNotify",
+                NULL, NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &err);
+        if (err != NULL) { g_error_free(err); }
+    }
+
+    g_free(d->charPath);
+    invoke_env_signal(env);
+    return G_SOURCE_REMOVE;
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
    JNI — nativeInit
    ────────────────────────────────────────────────────────────────────────── */
 
@@ -648,6 +987,8 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeInit(
      * Create a dedicated GMainContext and GMainLoop for the loop thread.
      * The D-Bus connection will be opened from the loop thread (run_main_loop)
      * so that GDBus binds it to this context and dispatches all signals there.
+     * All D-Bus method calls are posted to this context via
+     * g_main_context_invoke_full() to avoid cross-context deadlocks.
      */
     ctx->mainCtx = g_main_context_new();
     ctx->loop    = g_main_loop_new(ctx->mainCtx, FALSE);
@@ -693,52 +1034,17 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeStartScan(
         JNIEnv *env, jobject obj, jlong ctxPtr, jstring serviceUuid) {
     (void) obj;
     (void) serviceUuid;  /* filter not applied at adapter level in this impl */
+    (void) env;
 
     BleContext *ctx = (BleContext *) (intptr_t) ctxPtr;
     if (ctx == NULL) { return; }
 
-    /* Subscribe to InterfacesAdded signals to receive device advertisements */
-    ctx->ifaceAddedSub = g_dbus_connection_signal_subscribe(
-            ctx->bus,
-            BLUEZ_BUS_NAME,
-            DBUS_OM_IFACE,
-            "InterfacesAdded",
-            NULL,   /* any object path */
-            NULL,   /* no arg0 filter */
-            G_DBUS_SIGNAL_FLAGS_NONE,
-            on_interfaces_added,
-            ctx,
-            NULL);
-
-    /* Call org.bluez.Adapter1.StartDiscovery */
-    GError *err = NULL;
-    g_dbus_connection_call_sync(
-            ctx->bus,
-            BLUEZ_BUS_NAME,
-            BLUEZ_ADAPTER_PATH,
-            BLUEZ_ADAPTER_IFACE,
-            "StartDiscovery",
-            NULL,
-            NULL,
-            G_DBUS_CALL_FLAGS_NONE,
-            -1,
-            NULL,
-            &err);
-    if (err != NULL) {
-        g_error_free(err);
-    } else {
-        ctx->scanning = TRUE;
-        /*
-         * BlueZ only emits InterfacesAdded for genuinely new D-Bus objects.
-         * Devices that were already known to BlueZ before StartDiscovery was
-         * called will never trigger InterfacesAdded, so callers would miss them.
-         * Walk the existing object tree immediately and report every
-         * org.bluez.Device1 entry so that no cached device is overlooked.
-         */
-        emit_cached_devices(ctx);
-    }
-
-    (void) env;
+    StartScanData d = { ctx, FALSE };
+    InvokeEnv inv;
+    invoke_env_init(&inv, &d);
+    g_main_context_invoke_full(ctx->mainCtx, G_PRIORITY_DEFAULT,
+            do_start_scan, &inv, NULL);
+    invoke_env_wait(&inv);
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -754,30 +1060,11 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeStopScan(
     BleContext *ctx = (BleContext *) (intptr_t) ctxPtr;
     if (ctx == NULL || !ctx->scanning) { return; }
 
-    /* Unsubscribe from InterfacesAdded */
-    if (ctx->ifaceAddedSub != 0) {
-        g_dbus_connection_signal_unsubscribe(ctx->bus, ctx->ifaceAddedSub);
-        ctx->ifaceAddedSub = 0;
-    }
-
-    /* Call org.bluez.Adapter1.StopDiscovery */
-    GError *err = NULL;
-    g_dbus_connection_call_sync(
-            ctx->bus,
-            BLUEZ_BUS_NAME,
-            BLUEZ_ADAPTER_PATH,
-            BLUEZ_ADAPTER_IFACE,
-            "StopDiscovery",
-            NULL,
-            NULL,
-            G_DBUS_CALL_FLAGS_NONE,
-            -1,
-            NULL,
-            &err);
-    if (err != NULL) {
-        g_error_free(err);
-    }
-    ctx->scanning = FALSE;
+    InvokeEnv inv;
+    invoke_env_init(&inv, ctx);
+    g_main_context_invoke_full(ctx->mainCtx, G_PRIORITY_DEFAULT,
+            do_stop_scan, &inv, NULL);
+    invoke_env_wait(&inv);
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -810,45 +1097,16 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeConnect(
     const char *path = (*env)->GetStringUTFChars(env, devicePath, NULL);
     if (path == NULL) { return 0L; }
 
-    /* Call org.bluez.Device1.Connect */
-    GError *err = NULL;
-    g_dbus_connection_call_sync(
-            ctx->bus,
-            BLUEZ_BUS_NAME,
-            path,
-            BLUEZ_DEVICE_IFACE,
-            "Connect",
-            NULL,
-            NULL,
-            G_DBUS_CALL_FLAGS_NONE,
-            30000,   /* 30-second timeout */
-            NULL,
-            &err);
-
-    if (err != NULL) {
-        g_error_free(err);
-        (*env)->ReleaseStringUTFChars(env, devicePath, path);
-        return 0L;
-    }
-
-    /* Allocate and populate the connection context */
-    BleConnectionContext *conn = g_new0(BleConnectionContext, 1);
-    conn->devicePath = g_strdup(path);
-    conn->ctx        = ctx;
-    g_mutex_init(&conn->opMutex);
-    g_cond_init(&conn->opCond);
-    conn->charPaths  = g_hash_table_new_full(char_key_hash, char_key_equal,
-            char_key_free, g_free);
-    conn->notifySubs = g_hash_table_new_full(g_str_hash, g_str_equal,
-            g_free, NULL);
-    conn->selfPtr    = (jlong) (intptr_t) conn;
+    ConnectData d = { ctx, path, NULL };
+    InvokeEnv inv;
+    invoke_env_init(&inv, &d);
+    g_main_context_invoke_full(ctx->mainCtx, G_PRIORITY_DEFAULT,
+            do_connect, &inv, NULL);
+    invoke_env_wait(&inv);
 
     (*env)->ReleaseStringUTFChars(env, devicePath, path);
 
-    /* Discover GATT services and characteristics */
-    discover_characteristics(conn);
-
-    return conn->selfPtr;
+    return (d.result != NULL) ? d.result->selfPtr : 0L;
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -859,50 +1117,18 @@ JNIEXPORT void JNICALL
 Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeDisconnect(
         JNIEnv *env, jobject obj, jlong ctxPtr, jlong connectionPtr) {
     (void) obj;
+    (void) env;
 
     BleContext           *ctx  = (BleContext *) (intptr_t) ctxPtr;
     BleConnectionContext *conn = (BleConnectionContext *) (intptr_t) connectionPtr;
     if (ctx == NULL || conn == NULL) { return; }
 
-    /* Unsubscribe all notification signal subscriptions */
-    GHashTableIter it;
-    gpointer key_ptr, val_ptr;
-    g_hash_table_iter_init(&it, conn->notifySubs);
-    while (g_hash_table_iter_next(&it, &key_ptr, &val_ptr)) {
-        guint sub_id = GPOINTER_TO_UINT(val_ptr);
-        g_dbus_connection_signal_unsubscribe(ctx->bus, sub_id);
-    }
-
-    /* Call org.bluez.Device1.Disconnect */
-    GError *err = NULL;
-    g_dbus_connection_call_sync(
-            ctx->bus,
-            BLUEZ_BUS_NAME,
-            conn->devicePath,
-            BLUEZ_DEVICE_IFACE,
-            "Disconnect",
-            NULL,
-            NULL,
-            G_DBUS_CALL_FLAGS_NONE,
-            -1,
-            NULL,
-            &err);
-    if (err != NULL) {
-        g_error_free(err);
-    }
-
-    /* Free resources */
-    g_hash_table_destroy(conn->charPaths);
-    g_hash_table_destroy(conn->notifySubs);
-    if (conn->lastReadValue != NULL) {
-        g_byte_array_free(conn->lastReadValue, TRUE);
-    }
-    g_mutex_clear(&conn->opMutex);
-    g_cond_clear(&conn->opCond);
-    g_free(conn->devicePath);
-    g_free(conn);
-
-    (void) env;
+    DisconnectData d = { ctx, conn };
+    InvokeEnv inv;
+    invoke_env_init(&inv, &d);
+    g_main_context_invoke_full(ctx->mainCtx, G_PRIORITY_DEFAULT,
+            do_disconnect, &inv, NULL);
+    invoke_env_wait(&inv);
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -926,12 +1152,9 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithoutResp
         return;
     }
 
-    /* Normalise UUIDs to lower-case for lookup */
     gchar *svc_lower  = g_utf8_strdown(svc_uuid,  -1);
     gchar *char_lower = g_utf8_strdown(char_uuid, -1);
-
     const gchar *char_path = lookup_char_path(conn, svc_lower, char_lower);
-
     g_free(svc_lower);
     g_free(char_lower);
     (*env)->ReleaseStringUTFChars(env, serviceUuid,        svc_uuid);
@@ -939,37 +1162,18 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithoutResp
 
     if (char_path == NULL) { return; }
 
-    /* Build the byte payload as a GVariant ay */
-    jsize len     = (*env)->GetArrayLength(env, data);
-    jbyte *bytes  = (*env)->GetByteArrayElements(env, data, NULL);
+    jsize  len   = (*env)->GetArrayLength(env, data);
+    jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
     GVariant *payload = g_variant_new_fixed_array(G_VARIANT_TYPE_BYTE,
             bytes, (gsize) len, sizeof(guint8));
-
-    /* Build options dict — write-without-response = true */
-    GVariantBuilder opts;
-    g_variant_builder_init(&opts, G_VARIANT_TYPE("a{sv}"));
-    g_variant_builder_add(&opts, "{sv}", "type",
-            g_variant_new_string("command"));
-
-    GError *err = NULL;
-    g_dbus_connection_call_sync(
-            conn->ctx->bus,
-            BLUEZ_BUS_NAME,
-            char_path,
-            BLUEZ_GATT_CHAR_IFACE,
-            "WriteValue",
-            g_variant_new("(@aya{sv})", payload,
-                    g_variant_builder_end(&opts)),
-            NULL,
-            G_DBUS_CALL_FLAGS_NONE,
-            -1,
-            NULL,
-            &err);
-    if (err != NULL) {
-        g_error_free(err);
-    }
-
     (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+
+    WriteData wd = { conn, g_strdup(char_path), payload };
+    InvokeEnv inv;
+    invoke_env_init(&inv, &wd);
+    g_main_context_invoke_full(conn->ctx->mainCtx, G_PRIORITY_DEFAULT,
+            do_write, &inv, NULL);
+    invoke_env_wait(&inv);
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -995,9 +1199,7 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeReadCharacterist
 
     gchar *svc_lower  = g_utf8_strdown(svc_uuid,  -1);
     gchar *char_lower = g_utf8_strdown(char_uuid, -1);
-
     const gchar *char_path = lookup_char_path(conn, svc_lower, char_lower);
-
     g_free(svc_lower);
     g_free(char_lower);
     (*env)->ReleaseStringUTFChars(env, serviceUuid,        svc_uuid);
@@ -1005,40 +1207,21 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeReadCharacterist
 
     if (char_path == NULL) { return NULL; }
 
-    /* Build empty options dict */
-    GVariantBuilder opts;
-    g_variant_builder_init(&opts, G_VARIANT_TYPE("a{sv}"));
+    ReadData rd = { conn, g_strdup(char_path), NULL };
+    InvokeEnv inv;
+    invoke_env_init(&inv, &rd);
+    g_main_context_invoke_full(conn->ctx->mainCtx, G_PRIORITY_DEFAULT,
+            do_read, &inv, NULL);
+    invoke_env_wait(&inv);
 
-    GError   *err   = NULL;
-    GVariant *reply = g_dbus_connection_call_sync(
-            conn->ctx->bus,
-            BLUEZ_BUS_NAME,
-            char_path,
-            BLUEZ_GATT_CHAR_IFACE,
-            "ReadValue",
-            g_variant_new("(a{sv})", g_variant_builder_end(&opts)),
-            G_VARIANT_TYPE("(ay)"),
-            G_DBUS_CALL_FLAGS_NONE,
-            -1,
-            NULL,
-            &err);
-    if (err != NULL) {
-        g_error_free(err);
-        return NULL;
+    if (rd.result == NULL) { return NULL; }
+
+    jbyteArray result = (*env)->NewByteArray(env, (jsize) rd.result->len);
+    if (result != NULL && rd.result->len > 0) {
+        (*env)->SetByteArrayRegion(env, result, 0, (jsize) rd.result->len,
+                (const jbyte *) rd.result->data);
     }
-
-    GVariant *bytes_v = g_variant_get_child_value(reply, 0);
-    gsize     len     = 0;
-    const guint8 *raw = g_variant_get_fixed_array(bytes_v, &len, sizeof(guint8));
-
-    jbyteArray result = (*env)->NewByteArray(env, (jsize) len);
-    if (result != NULL && raw != NULL) {
-        (*env)->SetByteArrayRegion(env, result, 0, (jsize) len,
-                (const jbyte *) raw);
-    }
-
-    g_variant_unref(bytes_v);
-    g_variant_unref(reply);
+    g_byte_array_free(rd.result, TRUE);
     return result;
 }
 
@@ -1065,9 +1248,7 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeSetNotify(
 
     gchar *svc_lower  = g_utf8_strdown(svc_uuid,  -1);
     gchar *char_lower = g_utf8_strdown(char_uuid, -1);
-
     const gchar *char_path = lookup_char_path(conn, svc_lower, char_lower);
-
     g_free(svc_lower);
     g_free(char_lower);
     (*env)->ReleaseStringUTFChars(env, serviceUuid,        svc_uuid);
@@ -1075,62 +1256,12 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeSetNotify(
 
     if (char_path == NULL) { return; }
 
-    if (enable) {
-        /* Subscribe to PropertiesChanged signals for this characteristic */
-        guint sub_id = g_dbus_connection_signal_subscribe(
-                conn->ctx->bus,
-                BLUEZ_BUS_NAME,
-                DBUS_PROPS_IFACE,
-                "PropertiesChanged",
-                char_path,
-                BLUEZ_GATT_CHAR_IFACE,
-                G_DBUS_SIGNAL_FLAGS_NONE,
-                on_properties_changed,
-                conn,
-                NULL);
-        g_hash_table_insert(conn->notifySubs,
-                g_strdup(char_path), GUINT_TO_POINTER(sub_id));
-
-        /* Call org.bluez.GattCharacteristic1.StartNotify */
-        GError *err = NULL;
-        g_dbus_connection_call_sync(
-                conn->ctx->bus,
-                BLUEZ_BUS_NAME,
-                char_path,
-                BLUEZ_GATT_CHAR_IFACE,
-                "StartNotify",
-                NULL,
-                NULL,
-                G_DBUS_CALL_FLAGS_NONE,
-                -1,
-                NULL,
-                &err);
-        if (err != NULL) { g_error_free(err); }
-    } else {
-        /* Unsubscribe the PropertiesChanged signal */
-        gpointer sub_ptr = g_hash_table_lookup(conn->notifySubs, char_path);
-        if (sub_ptr != NULL) {
-            guint sub_id = GPOINTER_TO_UINT(sub_ptr);
-            g_dbus_connection_signal_unsubscribe(conn->ctx->bus, sub_id);
-            g_hash_table_remove(conn->notifySubs, char_path);
-        }
-
-        /* Call org.bluez.GattCharacteristic1.StopNotify */
-        GError *err = NULL;
-        g_dbus_connection_call_sync(
-                conn->ctx->bus,
-                BLUEZ_BUS_NAME,
-                char_path,
-                BLUEZ_GATT_CHAR_IFACE,
-                "StopNotify",
-                NULL,
-                NULL,
-                G_DBUS_CALL_FLAGS_NONE,
-                -1,
-                NULL,
-                &err);
-        if (err != NULL) { g_error_free(err); }
-    }
+    SetNotifyData snd = { conn, g_strdup(char_path), enable == JNI_TRUE };
+    InvokeEnv inv;
+    invoke_env_init(&inv, &snd);
+    g_main_context_invoke_full(conn->ctx->mainCtx, G_PRIORITY_DEFAULT,
+            do_set_notify, &inv, NULL);
+    invoke_env_wait(&inv);
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
