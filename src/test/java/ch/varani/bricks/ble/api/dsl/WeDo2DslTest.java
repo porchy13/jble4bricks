@@ -152,14 +152,14 @@ class WeDo2DslTest {
 
         final ArgumentCaptor<byte[]> captor = ArgumentCaptor.forClass(byte[].class);
         verify(connection).writeWithoutResponse(
-                eq(LegoProtocolConstants.WEDO2_SERVICE_UUID),
+                eq(LegoProtocolConstants.WEDO2_SERVICE_2_UUID),
                 eq(LegoProtocolConstants.WEDO2_PORT_TYPE_WRITE_UUID),
                 captor.capture());
         assertArrayEquals(expectedMode, captor.getValue());
 
         final ArgumentCaptor<byte[]> captor2 = ArgumentCaptor.forClass(byte[].class);
         verify(connection).writeWithoutResponse(
-                eq(LegoProtocolConstants.WEDO2_SERVICE_UUID),
+                eq(LegoProtocolConstants.WEDO2_SERVICE_2_UUID),
                 eq(LegoProtocolConstants.WEDO2_MOTOR_VALUE_WRITE_UUID),
                 captor2.capture());
         assertArrayEquals(expectedIdx, captor2.getValue());
@@ -178,7 +178,7 @@ class WeDo2DslTest {
 
         final ArgumentCaptor<byte[]> captor2 = ArgumentCaptor.forClass(byte[].class);
         verify(connection).writeWithoutResponse(
-                eq(LegoProtocolConstants.WEDO2_SERVICE_UUID),
+                eq(LegoProtocolConstants.WEDO2_SERVICE_2_UUID),
                 eq(LegoProtocolConstants.WEDO2_MOTOR_VALUE_WRITE_UUID),
                 captor2.capture());
         assertArrayEquals(expectedIdx, captor2.getValue());
@@ -405,7 +405,7 @@ class WeDo2DslTest {
     private void verifyMotorWrite(byte[] expected) {
         final ArgumentCaptor<byte[]> captor = ArgumentCaptor.forClass(byte[].class);
         verify(connection).writeWithoutResponse(
-                eq(LegoProtocolConstants.WEDO2_SERVICE_UUID),
+                eq(LegoProtocolConstants.WEDO2_SERVICE_2_UUID),
                 eq(LegoProtocolConstants.WEDO2_MOTOR_VALUE_WRITE_UUID),
                 captor.capture());
         assertArrayEquals(expected, captor.getValue());
@@ -414,7 +414,7 @@ class WeDo2DslTest {
     private void verifyPortTypeWrite(byte[] expected) {
         final ArgumentCaptor<byte[]> captor = ArgumentCaptor.forClass(byte[].class);
         verify(connection).writeWithoutResponse(
-                eq(LegoProtocolConstants.WEDO2_SERVICE_UUID),
+                eq(LegoProtocolConstants.WEDO2_SERVICE_2_UUID),
                 eq(LegoProtocolConstants.WEDO2_PORT_TYPE_WRITE_UUID),
                 captor.capture());
         assertArrayEquals(expected, captor.getValue());

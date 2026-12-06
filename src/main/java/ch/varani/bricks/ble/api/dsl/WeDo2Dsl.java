@@ -253,11 +253,11 @@ public final class WeDo2Dsl {
             (byte) color.code()
         };
         return connection.writeWithoutResponse(
-                        LegoProtocolConstants.WEDO2_SERVICE_UUID,
+                        LegoProtocolConstants.WEDO2_SERVICE_2_UUID,
                         LegoProtocolConstants.WEDO2_PORT_TYPE_WRITE_UUID,
                         modeCmd)
                 .thenCompose(ignored -> connection.writeWithoutResponse(
-                        LegoProtocolConstants.WEDO2_SERVICE_UUID,
+                        LegoProtocolConstants.WEDO2_SERVICE_2_UUID,
                         LegoProtocolConstants.WEDO2_MOTOR_VALUE_WRITE_UUID,
                         idxCmd));
     }
@@ -362,7 +362,7 @@ public final class WeDo2Dsl {
      */
     private @NonNull CompletableFuture<Void> writeMotor(byte[] payload) {
         return connection.writeWithoutResponse(
-                LegoProtocolConstants.WEDO2_SERVICE_UUID,
+                LegoProtocolConstants.WEDO2_SERVICE_2_UUID,
                 LegoProtocolConstants.WEDO2_MOTOR_VALUE_WRITE_UUID,
                 payload);
     }
@@ -376,7 +376,7 @@ public final class WeDo2Dsl {
      */
     private @NonNull CompletableFuture<Void> writePortType(byte[] payload) {
         return connection.writeWithoutResponse(
-                LegoProtocolConstants.WEDO2_SERVICE_UUID,
+                LegoProtocolConstants.WEDO2_SERVICE_2_UUID,
                 LegoProtocolConstants.WEDO2_PORT_TYPE_WRITE_UUID,
                 payload);
     }
