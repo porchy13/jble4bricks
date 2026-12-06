@@ -54,7 +54,7 @@ class LegoHubTypeTest {
     }
 
     @Test
-    void systemTypeDeviceByte_technicHub_is0x50() {
+    void systemTypeDeviceByte_technicHub_is0x80() {
         assertEquals(LegoProtocolConstants.DEVICE_TECHNIC_HUB,
                 LegoHubType.TECHNIC_HUB.systemTypeDeviceByte());
     }
@@ -73,7 +73,7 @@ class LegoHubTypeTest {
             () -> assertEquals(0x40, LegoHubType.BOOST_MOVE_HUB.systemTypeDeviceByte()),
             () -> assertEquals(0x41, LegoHubType.CITY_HUB.systemTypeDeviceByte()),
             () -> assertEquals(0x42, LegoHubType.HANDSET_2PORT.systemTypeDeviceByte()),
-            () -> assertEquals(0x50, LegoHubType.TECHNIC_HUB.systemTypeDeviceByte()),
+            () -> assertEquals(0x80, LegoHubType.TECHNIC_HUB.systemTypeDeviceByte()),
             () -> assertEquals(0x60, LegoHubType.MARIO_HUB.systemTypeDeviceByte())
         );
     }

@@ -455,8 +455,10 @@ public final class LegoDsl {
      *                  {@link LegoProtocolConstants#MOVE_HUB_PORT_LED},
      *                  {@link LegoProtocolConstants#CITY_HUB_PORT_LED},
      *                  {@link LegoProtocolConstants#TECHNIC_HUB_PORT_LED})
-     * @param color     the desired LED colour; use {@link LegoColor#NONE} to
-     *                  switch the LED off; must not be {@code null}
+     * @param color     the desired LED colour; use {@link LegoColor#BLACK} to
+     *                  switch the LED off ({@link LegoColor#NONE} is ignored by
+     *                  the City and Technic hubs, the LED keeps its colour);
+     *                  must not be {@code null}
      * @return a future that completes once the hub has acknowledged the write; never {@code null}
      */
     public @NonNull CompletableFuture<Void> setHubLedColor(int ledPortId,
