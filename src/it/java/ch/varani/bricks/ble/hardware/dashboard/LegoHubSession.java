@@ -99,6 +99,27 @@ final class LegoHubSession extends HubSession {
             LegoProtocolConstants.DEVICE_TYPE_TRAIN_MOTOR,
             LegoProtocolConstants.DEVICE_TYPE_DUPLO_TRAIN_BASE_MOTOR);
 
+    /**
+     * Port of the Technic Hub temperature sensor numbered next to the current (0x3B) and
+     * voltage (0x3C) sensors, assumed to sit on the power side. Observed on a real hub.
+     */
+    private static final int TECHNIC_PORT_TEMPERATURE_POWER = 0x3D;
+
+    /**
+     * Port of the Technic Hub temperature sensor numbered next to the accelerometer (0x61),
+     * gyroscope (0x62) and tilt (0x63) sensors, assumed to be the motion sensor chip.
+     * Observed on a real hub.
+     */
+    private static final int TECHNIC_PORT_TEMPERATURE_IMU = 0x60;
+
+    /**
+     * Display names of the temperature sensors, by port: the Technic Hub has two.
+     * Which component each one measures is not documented; the names follow the port grouping.
+     */
+    private static final Map<Integer, String> TEMPERATURE_NAMES = Map.of(
+            TECHNIC_PORT_TEMPERATURE_POWER, "température interne (alimentation)",
+            TECHNIC_PORT_TEMPERATURE_IMU, "température interne (centrale inertielle)");
+
     /** Display names of the internal sensors shown on the panel. */
     private static final Map<Integer, String> INTERNAL_SENSORS = Map.of(
             LegoProtocolConstants.DEVICE_TYPE_MOVE_HUB_TILT_SENSOR, "capteur d'inclinaison interne",
@@ -289,7 +310,10 @@ final class LegoHubSession extends HubSession {
                 describe(sensor, Kind.SENSOR, INTERNAL_SENSORS.get(ioType) + " (non lu)");
                 return;
             }
-            describe(sensor, Kind.SENSOR, INTERNAL_SENSORS.get(ioType));
+            final String name = ioType == LegoProtocolConstants.DEVICE_TYPE_TECHNIC_MEDIUM_HUB_TEMPERATURE_SENSOR
+                    ? TEMPERATURE_NAMES.getOrDefault(portId, INTERNAL_SENSORS.get(ioType))
+                    : INTERNAL_SENSORS.get(ioType);
+            describe(sensor, Kind.SENSOR, name);
             internalSensorTypes.put(portId, ioType);
             runOnHub(() -> subscribeInternalSensor(sensor, delta));
         }
