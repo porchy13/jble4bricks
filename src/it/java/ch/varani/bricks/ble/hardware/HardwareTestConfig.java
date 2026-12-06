@@ -50,11 +50,28 @@ public final class HardwareTestConfig {
     // ─────────────────────────────────────────────────────────────────────────
 
     /**
+     * Platform identifier of the LEGO Technic Hub (88012) under test.
+     *
+     * <p>Used by {@code LegoHubIT} and by the multi-hub dashboard
+     * ({@code dashboard.MultiHubDashboardIT}), which lists it first, marked with a star.
+     * May be {@code null}.
+     *
+     * <p>Known devices:
+     * <ul>
+     *   <li>Linux: {@code "/org/bluez/hci0/dev_90_84_2B_58_8A_59"} (name: 'Haunted Hous')</li>
+     * </ul>
+     */
+    public static final String TECHNIC_HUB_ID = IS_LINUX
+            ? "/org/bluez/hci0/dev_90_84_2B_58_8A_59"
+            : null;
+
+    /**
      * Platform identifier of the LEGO Powered Up hub under test.
      * Set this to the value printed by {@code device.id()} during a scan.
      * Leave as {@code null} to skip connection tests and only verify scanning.
+     * Defaults to the Technic Hub ({@link #TECHNIC_HUB_ID}).
      */
-    public static final String LEGO_HUB_ID = null;
+    public static final String LEGO_HUB_ID = TECHNIC_HUB_ID;
 
     /**
      * Platform identifier of the LEGO City Hub used by the multi-hub dashboard
