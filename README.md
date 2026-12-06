@@ -1407,8 +1407,8 @@ a class-level `@Disabled` annotation: remove it for the hardware you have availa
 ### Multi-hub dashboard
 
 `dashboard.MultiHubDashboardIT` is an interactive terminal UI (Lanterna) that drives any
-number of hubs at the same time — WeDo 2.0, LEGO Powered Up hubs (City / Technic / Boost)
-and Circuit Cubes. Run it on its own:
+number of hubs at the same time — WeDo 2.0, LEGO Powered Up hubs (City / Technic / Boost),
+Circuit Cubes and SBrick. Run it on its own:
 
 ```bash
 mvn verify -Phardware -Dit.test="MultiHubDashboardIT"
@@ -1425,8 +1425,9 @@ The ports of a panel follow what the hub reports as plugged in: a motor gets a s
 control, a sensor shows its reading (WeDo 2.0 distance sensor) or its name, an empty port
 is shown as such. LEGO motors with an encoder (Technic L/XL, angular motors, Boost motor)
 can be switched to position control, in which `←`/`→` turn the motor by 15° and the panel
-shows the angle measured by the motor. Circuit Cubes outputs cannot be detected and are
-always offered as motors.
+shows the angle measured by the motor. Circuit Cubes and SBrick outputs cannot be detected
+and are always offered as motors. The SBrick stops its motors when it receives no command for
+0.5 s (watchdog), so the dashboard sends the speed of its running outputs again every 200 ms.
 
 | Key | Action |
 |---|---|
