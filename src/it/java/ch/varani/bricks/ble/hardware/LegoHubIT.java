@@ -204,7 +204,7 @@ class LegoHubIT {
                         }
                     });
 
-            connection.writeWithoutResponse(
+            connection.writeWithResponse(
                     LegoProtocolConstants.HUB_SERVICE_UUID,
                     LegoProtocolConstants.HUB_CHARACTERISTIC_UUID,
                     request).get(5, TimeUnit.SECONDS);

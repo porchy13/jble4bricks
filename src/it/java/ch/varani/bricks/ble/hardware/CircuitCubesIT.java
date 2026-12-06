@@ -69,9 +69,8 @@ class CircuitCubesIT {
         final var latch = new CountDownLatch(1);
 
         scanner.startScan(CircuitCubesProtocolConstants.NUS_SERVICE_UUID, device -> {
-            // Circuit Cubes advertise as "Tenka"
-            if (CircuitCubesProtocolConstants.DEVICE_NAME.equals(device.name())
-                    || device.name().contains("Tenka")) {
+            // Circuit Cubes advertise as "Tenka" or "Tenka" + last 4 MAC hex digits
+            if (device.name().startsWith(CircuitCubesProtocolConstants.DEVICE_NAME)) {
                 found.add(device);
                 System.out.println("[CircuitCubesIT] Discovered: id=" + device.id()
                         + " name=" + device.name()

@@ -1,7 +1,11 @@
 package ch.varani.bricks.ble.hardware.dashboard;
 
+import java.io.BufferedOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -33,7 +37,11 @@ import com.googlecode.lanterna.graphics.TextGraphics;
 import com.googlecode.lanterna.input.KeyStroke;
 import com.googlecode.lanterna.input.KeyType;
 import com.googlecode.lanterna.screen.Screen;
+import com.googlecode.lanterna.screen.TerminalScreen;
 import com.googlecode.lanterna.terminal.DefaultTerminalFactory;
+import com.googlecode.lanterna.terminal.Terminal;
+import com.googlecode.lanterna.terminal.ansi.UnixLikeTerminal;
+import com.googlecode.lanterna.terminal.ansi.UnixTerminal;
 
 import ch.varani.bricks.ble.api.dsl.BrickDsl;
 
@@ -45,7 +53,10 @@ import ch.varani.bricks.ble.api.dsl.BrickDsl;
  * {@code ↑}/{@code ↓} and {@code Enter}, or with digits. Once a device is chosen it
  * gets its own panel, which uses the whole screen; every hub added later through
  * the menu ({@code +}) gets its own panel next to, then below, the previous
- * ones. Each hub connects in the background: a hub that is switched off or out
+ * ones. The layout follows the size of the terminal: panels take the height
+ * they need, sit side by side only when every panel still fits, and scroll
+ * their port list when the terminal is too small; the log and the key help
+ * shrink on short or narrow terminals. Each hub connects in the background: a hub that is switched off or out
  * of range never blocks the others.
  *
  * <p><b>Keys on the dashboard</b>
@@ -59,7 +70,7 @@ import ch.varani.bricks.ble.api.dsl.BrickDsl;
  *   <li>{@code Space} — stop every motor of the selected hub</li>
  *   <li>{@code r} — retry a failed connection</li>
  *   <li>{@code x} — disconnect and remove the selected hub</li>
- *   <li>{@code q} — stop all motors, disconnect everything and quit</li>
+ *   <li>{@code q} / {@code Ctrl+C} — stop all motors, disconnect everything and quit</li>
  * </ul>
  *
  * <p>Supported hub types are listed in {@link HubKind}. Devices whose
@@ -68,7 +79,10 @@ import ch.varani.bricks.ble.api.dsl.BrickDsl;
  *
  * <p>Only messages from the tests and warnings are shown on screen; the
  * complete FINE-level log is written to {@code multihub-dashboard-<date>-<time>.log}
- * in the system temporary directory, one file per run.
+ * in the system temporary directory, one file per run. While the dashboard is
+ * on screen, the standard error of the process (including the native
+ * {@code [BLE]} messages) goes to {@code multihub-dashboard-<date>-<time>-stderr.log}
+ * next to it: Failsafe would otherwise print it in the middle of the screen.
  *
  * <p>Run with: {@code mvn verify -Phardware -Dit.test="MultiHubDashboardIT"}
  */
@@ -94,14 +108,32 @@ class MultiHubDashboardIT {
     /** Strong reference so that the configured level is not lost to garbage collection. */
     private static final Logger LIBRARY_ROOT_LOGGER = Logger.getLogger(LIBRARY_LOGGER);
 
-    /** Number of log lines shown at the bottom of the screen. */
-    private static final int LOG_LINES = 7;
+    /** Controlling terminal of the process on Unix-like systems. */
+    private static final String CONTROLLING_TERMINAL = "/dev/tty";
+
+    /** Most log lines shown at the bottom of the screen, on a tall terminal. */
+    private static final int MAX_LOG_LINES = 6;
+
+    /** Rows of hub panels kept free per log line: the log shrinks before the panels do. */
+    private static final int ROWS_PER_LOG_LINE = 6;
+
+    /** Below this height the log file path is not shown. */
+    private static final int MIN_ROWS_FOR_LOG_PATH = 30;
 
     /** Narrowest panel; below this width panels wrap to the next row. */
-    private static final int MIN_PANEL_WIDTH = 52;
+    private static final int MIN_PANEL_WIDTH = 50;
+
+    /** Lowest panel: borders, status and one port. */
+    private static final int MIN_PANEL_HEIGHT = 4;
 
     /** Screen refresh period. */
     private static final long FRAME_MILLIS = 50;
+
+    /** Suffix of the file receiving the standard error (native {@code [BLE]} messages) during a run. */
+    static final String STDERR_FILE_SUFFIX = "-stderr.log";
+
+    /** Output buffer of the terminal: large enough for a whole frame. */
+    private static final int TERMINAL_BUFFER_BYTES = 64 * 1024;
 
     /** Time allowed to stop motors and disconnect every hub when quitting. */
     private static final long SHUTDOWN_TIMEOUT_SECONDS = 10;
@@ -128,16 +160,20 @@ class MultiHubDashboardIT {
      */
     @Test
     void dashboard_anyNumberOfHubs_interactiveControl() throws Exception {
-        final Path logFile = Path.of(System.getProperty("java.io.tmpdir"),
-                LOG_FILE_PREFIX + LocalDateTime.now().format(LOG_FILE_STAMP) + ".log");
+        final String stamp = LocalDateTime.now().format(LOG_FILE_STAMP);
+        final Path tmp = Path.of(System.getProperty("java.io.tmpdir"));
+        final Path logFile = tmp.resolve(LOG_FILE_PREFIX + stamp + ".log");
+        final Path stderrFile = tmp.resolve(LOG_FILE_PREFIX + stamp + STDERR_FILE_SUFFIX);
         final List<Handler> consoleHandlers = installLogging(logFile);
         final Process osLog = startOsLogStream();
-        try (BrickDsl dsl = BrickDsl.open();
-             Screen screen = new DefaultTerminalFactory().createScreen()) {
+        try (StderrCapture stderr = StderrCapture.start(stderrFile);
+             BrickDsl dsl = BrickDsl.open();
+             Screen screen = openScreen()) {
             context = new DashboardContext(dsl);
             screen.startScreen();
             screen.setCursorPosition(null);
             LOG.info(() -> "Tableau de bord démarré — journal complet : " + logFile);
+            LOG.fine(() -> "Sortie d'erreur (messages natifs [BLE]) : " + stderr.file());
 
             while (running) {
                 render(screen, logFile);
@@ -150,8 +186,7 @@ class MultiHubDashboardIT {
             }
 
             LOG.info("Arrêt des moteurs et déconnexion de tous les hubs…");
-            render(screen, logFile);
-            shutdown();
+            shutdown(screen, logFile);
             screen.stopScreen();
         } finally {
             if (context != null) {
@@ -164,12 +199,47 @@ class MultiHubDashboardIT {
         }
     }
 
+    /**
+     * Opens the screen in the terminal Maven was started from.
+     *
+     * <p>Failsafe runs the test in a forked JVM whose standard streams are pipes,
+     * so Lanterna's default factory would open its own Swing window, with its own
+     * font. On Unix-like systems the forked JVM still has the controlling
+     * terminal of Maven, reachable through {@value #CONTROLLING_TERMINAL}: the
+     * dashboard draws there, with the font, colours and size of the user's
+     * terminal. {@code Ctrl+C} is delivered as a key, so that quitting with it
+     * still stops the motors. When there is no controlling terminal (Windows, an
+     * IDE run), the default factory is used.
+     *
+     * @return the screen, not started yet
+     * @throws IOException if no terminal at all can be opened
+     */
+    private static Screen openScreen() throws IOException {
+        final File tty = new File(CONTROLLING_TERMINAL);
+        if (tty.exists()) {
+            try {
+                // Buffered: Lanterna writes every escape sequence separately and flushes once per frame;
+                // unbuffered, the terminal would show half-drawn frames.
+                final Terminal terminal = new UnixTerminal(new FileInputStream(tty),
+                        new BufferedOutputStream(new FileOutputStream(tty), TERMINAL_BUFFER_BYTES),
+                        StandardCharsets.UTF_8, UnixLikeTerminal.CtrlCBehaviour.TRAP);
+                return new TerminalScreen(terminal);
+            } catch (IOException e) {
+                LOG.warning(() -> "Terminal " + CONTROLLING_TERMINAL + " inutilisable (" + e.getMessage()
+                        + "), ouverture d'une fenêtre à la place");
+            }
+        }
+        return new DefaultTerminalFactory().createScreen();
+    }
+
     // =========================================================================
     // Keyboard
     // =========================================================================
 
     private void handleKey(final KeyStroke key) {
-        if (key.getKeyType() == KeyType.EOF) {
+        if (key.getKeyType() == KeyType.EOF
+                || key.isCtrlDown() && key.getKeyType() == KeyType.Character
+                        && Character.toLowerCase(key.getCharacter()) == 'c') {
             running = false;
             return;
         }
@@ -331,22 +401,35 @@ class MultiHubDashboardIT {
         }
     }
 
-    private void shutdown() {
+    /**
+     * Stops the motors and disconnects every hub, redrawing the screen until
+     * they are all disconnected so that the progress stays visible.
+     */
+    private void shutdown(final Screen screen, final Path logFile) throws IOException {
         final DeviceDiscovery current = discovery;
         discovery = null;
         if (current != null) {
             current.stop();
         }
-        final CompletableFuture<?>[] closing = sessions.stream()
+        final CompletableFuture<Void> closing = CompletableFuture.allOf(sessions.stream()
                 .map(HubSession::closeAsync)
-                .toArray(CompletableFuture[]::new);
-        try {
-            CompletableFuture.allOf(closing).get(SHUTDOWN_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (TimeoutException | ExecutionException e) {
-            LOG.warning(() -> "Tous les hubs n'ont pas pu être déconnectés : " + HubSession.rootMessage(e));
+                .toArray(CompletableFuture[]::new));
+        final long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(SHUTDOWN_TIMEOUT_SECONDS);
+        while (!closing.isDone() && System.nanoTime() < deadline) {
+            render(screen, logFile);
+            try {
+                closing.get(FRAME_MILLIS, TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return;
+            } catch (TimeoutException | ExecutionException e) {
+                // Not finished yet (closeAsync never completes exceptionally): draw the next frame.
+            }
         }
+        if (!closing.isDone()) {
+            LOG.warning("Tous les hubs n'ont pas pu être déconnectés à temps.");
+        }
+        render(screen, logFile);
     }
 
     // =========================================================================
@@ -362,17 +445,21 @@ class MultiHubDashboardIT {
         final int rows = size.getRows();
 
         drawTitle(g, columns);
-        final int footerRow = rows - LOG_LINES - 2;
+        final List<String> help = wrap(helpItems(), columns - 1);
+        final boolean showLogPath = rows >= MIN_ROWS_FOR_LOG_PATH;
+        final int logLines = Math.clamp((rows - 1 - help.size()) / ROWS_PER_LOG_LINE - 1, 0, MAX_LOG_LINES);
+        final int footerRows = help.size() + logLines + (showLogPath ? 1 : 0);
         final int bodyTop = 1;
-        final int bodyHeight = Math.max(0, footerRow - bodyTop);
+        final int bodyHeight = Math.max(0, rows - bodyTop - footerRows);
         drawPanels(g, bodyTop, columns, bodyHeight);
         if (mode == Mode.MENU_KIND) {
             drawKindMenu(g, columns, bodyTop, bodyHeight);
         } else if (mode == Mode.MENU_DEVICE && discovery != null) {
             drawDeviceMenu(g, columns, bodyTop, bodyHeight);
         }
-        drawHelp(g, footerRow, columns);
-        drawLog(g, footerRow + 1, columns, logFile);
+        final int footerTop = bodyTop + bodyHeight;
+        drawHelp(g, footerTop, columns, help);
+        drawLog(g, footerTop + help.size(), columns, logLines, showLogPath ? logFile : null);
         screen.refresh();
     }
 
@@ -387,6 +474,16 @@ class MultiHubDashboardIT {
         g.setBackgroundColor(TextColor.ANSI.DEFAULT);
     }
 
+    /**
+     * Lays the hub panels out in rows.
+     *
+     * <p>Panels sit side by side as long as each keeps at least
+     * {@value #MIN_PANEL_WIDTH} columns. Each row of panels takes the height of
+     * its tallest panel. When the rows do not fit, the panels switch to their
+     * compact layout; when they still do not fit, the row of the selected hub
+     * keeps the height it needs and the other rows share what is left, their
+     * port lists scrolling.
+     */
     private void drawPanels(final TextGraphics g, final int top, final int columns, final int height) {
         final List<HubSession> hubs = new ArrayList<>(sessions);
         if (hubs.isEmpty()) {
@@ -396,17 +493,75 @@ class MultiHubDashboardIT {
             return;
         }
         final int perRow = Math.clamp(columns / MIN_PANEL_WIDTH, 1, hubs.size());
-        final int panelRows = (hubs.size() + perRow - 1) / perRow;
-        final int panelHeight = height / panelRows;
-        for (int i = 0; i < hubs.size(); i++) {
-            final int row = i / perRow;
-            final int col = i % perRow;
+        boolean compact = false;
+        int[] rowHeights = rowHeights(hubs, perRow, columns, false);
+        if (sum(rowHeights) > height) {
+            compact = true;
+            rowHeights = rowHeights(hubs, perRow, columns, true);
+        }
+        final boolean dashboard = mode == Mode.DASHBOARD;
+        fitHeights(rowHeights, height, Math.min(selected, hubs.size() - 1) / perRow);
+        int rowTop = top;
+        for (int row = 0; row * perRow < hubs.size(); row++) {
             final int inRow = Math.min(perRow, hubs.size() - row * perRow);
             final int panelWidth = columns / inRow;
-            final PanelWriter writer = new PanelWriter(g, col * panelWidth, top + row * panelHeight,
-                    panelWidth, panelHeight);
-            hubs.get(i).render(writer, i + 1, i == selected && mode == Mode.DASHBOARD);
+            for (int col = 0; col < inRow; col++) {
+                final int index = row * perRow + col;
+                final int width = col == inRow - 1 ? columns - col * panelWidth : panelWidth;
+                final PanelWriter writer = new PanelWriter(g, col * panelWidth, rowTop, width, rowHeights[row]);
+                hubs.get(index).render(writer, index + 1, index == selected && dashboard, compact);
+                writer.draw();
+            }
+            rowTop += rowHeights[row];
         }
+    }
+
+    /** Height needed by each row of panels when {@code perRow} panels share a row. */
+    private static int[] rowHeights(final List<HubSession> hubs, final int perRow, final int columns,
+                                    final boolean compact) {
+        final int rowCount = (hubs.size() + perRow - 1) / perRow;
+        final int[] heights = new int[rowCount];
+        for (int i = 0; i < hubs.size(); i++) {
+            final int row = i / perRow;
+            final int inRow = Math.min(perRow, hubs.size() - row * perRow);
+            heights[row] = Math.max(heights[row], hubs.get(i).neededHeight(columns / inRow, i + 1, compact));
+        }
+        return heights;
+    }
+
+    /**
+     * Shrinks the row heights until they fit. The row of the selected hub keeps
+     * what it needs as far as possible; the other rows share the rest in
+     * proportion to their needs, never below {@value #MIN_PANEL_HEIGHT} rows.
+     */
+    private static void fitHeights(final int[] heights, final int available, final int selectedRow) {
+        final int total = sum(heights);
+        if (total <= available) {
+            return;
+        }
+        final int others = heights.length - 1;
+        heights[selectedRow] = Math.max(MIN_PANEL_HEIGHT,
+                Math.min(heights[selectedRow], available - others * MIN_PANEL_HEIGHT));
+        final int otherNeeds = sum(heights) - heights[selectedRow];
+        int left = available - heights[selectedRow];
+        int needsLeft = otherNeeds;
+        for (int i = 0; i < heights.length; i++) {
+            if (i == selectedRow) {
+                continue;
+            }
+            final int share = needsLeft == 0 ? 0 : (int) ((long) heights[i] * left / needsLeft);
+            needsLeft -= heights[i];
+            heights[i] = Math.clamp(share, MIN_PANEL_HEIGHT, Math.max(MIN_PANEL_HEIGHT, heights[i]));
+            left -= heights[i];
+        }
+    }
+
+    private static int sum(final int[] values) {
+        int total = 0;
+        for (final int value : values) {
+            total += value;
+        }
+        return total;
     }
 
     private void drawKindMenu(final TextGraphics g, final int columns, final int top, final int height) {
@@ -456,7 +611,7 @@ class MultiHubDashboardIT {
 
     private static void drawMenu(final TextGraphics g, final int columns, final int top, final int height,
                                  final String title, final List<String> lines, final List<Integer> highlighted) {
-        final int width = Math.min(columns - 2, Math.max(60, lines.stream().mapToInt(String::length).max().orElse(0) + 6));
+        final int width = Math.min(columns - 2, Math.max(Math.min(60, columns - 2), lines.stream().mapToInt(String::length).max().orElse(0) + 6));
         final int boxHeight = Math.min(height, lines.size() + 4);
         final int left = Math.max(0, (columns - width) / 2);
         final int boxTop = top + Math.max(0, (height - boxHeight) / 2);
@@ -468,33 +623,61 @@ class MultiHubDashboardIT {
         writer.frame(title, true);
         writer.blank();
         for (int i = 0; i < lines.size(); i++) {
+            if (highlighted.contains(i)) {
+                writer.anchor();
+            }
             writer.line(lines.get(i), highlighted.contains(i) ? TextColor.ANSI.YELLOW_BRIGHT : PanelWriter.NORMAL);
+        }
+        writer.draw();
+        g.setBackgroundColor(TextColor.ANSI.DEFAULT);
+    }
+
+    /** Key hints of the current mode, each kept on one line when the help wraps. */
+    private List<String> helpItems() {
+        return switch (mode) {
+            case DASHBOARD -> List.of("+ ajouter", "Tab/1-9 hub", "↑/↓ port", "←/→ régler", "m vitesse/position",
+                    "espace stop", "r réessayer", "x retirer", "q quitter");
+            case MENU_KIND -> List.of("↑/↓ Entrée ou 1-" + HubKind.values().length + " choisir le type",
+                    "Échap retour", "q quitter");
+            case MENU_DEVICE -> List.of("↑/↓ Entrée ou 1-9 choisir l'appareil", "Échap changer de type");
+        };
+    }
+
+    /** Joins the items into as few lines of at most {@code width} columns as possible. */
+    private static List<String> wrap(final List<String> items, final int width) {
+        final List<String> lines = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        for (final String item : items) {
+            if (!current.isEmpty() && current.length() + 2 + item.length() > width) {
+                lines.add(current.toString());
+                current = new StringBuilder();
+            }
+            current.append(current.isEmpty() ? " " : "  ").append(item);
+        }
+        lines.add(current.toString());
+        return lines;
+    }
+
+    private void drawHelp(final TextGraphics g, final int row, final int columns, final List<String> lines) {
+        g.setBackgroundColor(TextColor.ANSI.WHITE);
+        g.setForegroundColor(TextColor.ANSI.BLACK);
+        for (int i = 0; i < lines.size(); i++) {
+            g.putString(0, row + i, padRight(lines.get(i), columns));
         }
         g.setBackgroundColor(TextColor.ANSI.DEFAULT);
     }
 
-    private void drawHelp(final TextGraphics g, final int row, final int columns) {
-        final String help = switch (mode) {
-            case DASHBOARD -> " + ajouter  Tab/1-9 hub  ↑/↓ port  ←/→ vitesse  m vitesse/position"
-                    + "  espace stop  r réessayer  x retirer  q quitter";
-            case MENU_KIND -> " ↑/↓ Entrée ou 1-" + HubKind.values().length + " choisir le type  Échap retour  q quitter";
-            case MENU_DEVICE -> " ↑/↓ Entrée ou 1-9 choisir l'appareil  Échap changer de type";
-        };
-        g.setBackgroundColor(TextColor.ANSI.WHITE);
-        g.setForegroundColor(TextColor.ANSI.BLACK);
-        g.putString(0, row, padRight(help, columns));
-        g.setBackgroundColor(TextColor.ANSI.DEFAULT);
-    }
-
-    private void drawLog(final TextGraphics g, final int top, final int columns, final Path logFile) {
-        final List<DashboardLog.Entry> entries = screenLog.last(LOG_LINES - 1);
+    private void drawLog(final TextGraphics g, final int top, final int columns, final int lines, final Path logFile) {
+        final List<DashboardLog.Entry> entries = lines == 0 ? List.of() : screenLog.last(lines);
         for (int i = 0; i < entries.size(); i++) {
             final DashboardLog.Entry entry = entries.get(i);
             g.setForegroundColor(entry.warning() ? TextColor.ANSI.YELLOW_BRIGHT : PanelWriter.NORMAL);
             g.putString(1, top + i, PanelWriter.fit(entry.text(), columns - 2));
         }
-        g.setForegroundColor(PanelWriter.DIM);
-        g.putString(1, top + LOG_LINES - 1, PanelWriter.fit("Journal complet : " + logFile, columns - 2));
+        if (logFile != null) {
+            g.setForegroundColor(PanelWriter.DIM);
+            g.putString(1, top + lines, PanelWriter.fit("Journal complet : " + logFile, columns - 2));
+        }
     }
 
     private static String padRight(final String text, final int width) {

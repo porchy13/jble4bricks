@@ -1,7 +1,6 @@
 package ch.varani.bricks.ble.hardware.dashboard;
 
 import java.nio.charset.StandardCharsets;
-import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -23,7 +22,14 @@ import ch.varani.bricks.ble.device.circuitcubes.CircuitCubesProtocolConstants;
  * also sends empty notifications after motor commands; those are ignored. The
  * voltage is turned into a percentage by linear interpolation between
  * {@link #BATTERY_EMPTY_VOLTS} and {@link #BATTERY_FULL_VOLTS}. The query is
- * repeated every {@link #BATTERY_POLL_SECONDS} seconds.
+ * repeated as the {@linkplain #keepAlive() keep-alive request}, every
+ * {@value HubSession#KEEP_ALIVE_SECONDS} seconds.
+ *
+ * <p>The cube measures its voltage coarsely: during the hardware tests it only
+ * ever reported 3.96, 3.82, 3.67, 3.52 and 3.38 V, steps of about 0.145 V, i.e.
+ * about 10 % of the scale above. The level therefore stays put for a long time
+ * and then jumps by one step; under motor load it drops by a step or two and
+ * comes back when the motors stop.
  */
 final class CircuitCubesSession extends HubSession {
 
@@ -41,15 +47,11 @@ final class CircuitCubesSession extends HubSession {
      */
     private static final double BATTERY_EMPTY_VOLTS = 2.49;
 
-    /** Interval between two battery queries. */
-    private static final long BATTERY_POLL_SECONDS = 10;
-
     /** First decimal number of the answer, e.g. {@code 3.96} in {@code "3.96"}. */
     private static final Pattern DECIMAL = Pattern.compile("(\\d+(?:[.,]\\d+)?)");
 
     private volatile CircuitCubesDsl cube;
     private volatile double batteryVolts = Double.NaN;
-    private volatile ScheduledFuture<?> pollTask;
 
     CircuitCubesSession(final String deviceId, final String deviceName, final DashboardContext context) {
         super(HubKind.CIRCUIT_CUBES, deviceId, deviceName, context);
@@ -66,19 +68,13 @@ final class CircuitCubesSession extends HubSession {
         for (final CircuitCubesChannel channel : CircuitCubesChannel.values()) {
             dsl.motorStop(channel).get(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         }
-        queryBattery();
-        pollTask = context.scheduler().scheduleAtFixedRate(() -> runOnHub(this::queryBattery),
-                BATTERY_POLL_SECONDS, BATTERY_POLL_SECONDS, TimeUnit.SECONDS);
+        dsl.queryBattery().get(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     }
 
-    private void queryBattery() {
-        try {
-            cube.queryBattery().get(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-        } catch (Exception e) {
-            LOG.warning(() -> label() + " : requête batterie refusée : " + rootMessage(e));
-        }
+    /** Queries the battery voltage; the answer arrives as an RX notification. */
+    @Override
+    protected void keepAlive() throws Exception {
+        cube.queryBattery().get(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     }
 
     private void onAnswer(final byte[] data) {
@@ -102,21 +98,15 @@ final class CircuitCubesSession extends HubSession {
     }
 
     @Override
-    protected void onClose() {
-        final ScheduledFuture<?> task = pollTask;
-        if (task != null) {
-            task.cancel(false);
-        }
+    protected int batteryPercent() {
+        final double volts = batteryVolts;
+        return Double.isNaN(volts) ? -1 : percent(volts);
     }
 
     @Override
-    protected void renderBattery(final PanelWriter writer) {
+    protected String batteryDetail() {
         final double volts = batteryVolts;
-        if (Double.isNaN(volts)) {
-            renderBatteryPercent(writer, -1, "");
-        } else {
-            renderBatteryPercent(writer, percent(volts), String.format("  (%.2f V)", volts));
-        }
+        return Double.isNaN(volts) ? "" : String.format("  (%.2f V)", volts);
     }
 
     private static int percent(final double volts) {
