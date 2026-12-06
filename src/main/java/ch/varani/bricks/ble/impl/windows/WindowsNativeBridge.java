@@ -96,7 +96,8 @@ interface WindowsNativeBridge {
      *
      * @param ctxPtr        opaque pointer to the {@code BleContext}
      * @param deviceAddress the peripheral's BLE address string
-     * @return an opaque pointer to the allocated {@code BleConnectionContext}
+     * @return an opaque pointer to the allocated {@code BleConnectionContext},
+     *         or {@code 0} if the connection failed
      */
     long connect(long ctxPtr, @NonNull String deviceAddress);
 

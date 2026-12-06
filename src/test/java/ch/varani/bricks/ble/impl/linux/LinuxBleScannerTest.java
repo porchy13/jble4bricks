@@ -232,6 +232,22 @@ class LinuxBleScannerTest {
         );
     }
 
+    @Test
+    void connectDevice_whenBridgeReturnsNullPointer_futureCompletesExceptionally() {
+        when(bridge.connect(anyLong(), any())).thenReturn(0L);
+
+        final CompletableFuture<LinuxBleConnection> future =
+                scanner.connectDevice("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_07");
+
+        final ExecutionException ex =
+                assertThrows(ExecutionException.class, future::get);
+        assertAll(
+            () -> assertTrue(ex.getCause() instanceof BleException),
+            () -> assertTrue(ex.getCause().getMessage().contains("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_07")),
+            () -> assertTrue(ex.getCause().getMessage().contains("no connection"))
+        );
+    }
+
     /* ─────────────────────────────────────────────────────────────────────────
        disconnectNative / writeWithoutResponseNative / readCharacteristicNative /
        setNotifyNative — delegation to bridge
