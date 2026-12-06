@@ -47,6 +47,9 @@ public final class WindowsBleScanner implements BleScanner, WindowsBleNativeCall
 
     private static final Logger LOG = Logger.getLogger(WindowsBleScanner.class.getName());
 
+    /** Connection pointer returned by the native {@code connect} when the connection failed. */
+    private static final long NO_CONNECTION = 0L;
+
     /** Base name of the native shared library (without extension). */
     static final String LIBRARY_NAME = "ble-windows";
 
@@ -254,6 +257,14 @@ public final class WindowsBleScanner implements BleScanner, WindowsBleNativeCall
                 throw new java.util.concurrent.CompletionException(
                         new BleException("Connection to " + deviceAddress
                                 + " failed: " + e.getMessage(), e));
+            }
+            if (connPtr == NO_CONNECTION) {
+                // The native layer reports a failed connection by returning a null pointer
+                // (the cause is printed on stderr with a [BLE] prefix).
+                LOG.warning(() -> "Connection to " + deviceAddress + " failed: no native connection returned");
+                throw new java.util.concurrent.CompletionException(
+                        new BleException("Connection to " + deviceAddress
+                                + " failed: the native layer returned no connection"));
             }
             final WindowsBleConnection conn = knownDevice != null
                     ? new WindowsBleConnection(connPtr, ptr, this, knownDevice)

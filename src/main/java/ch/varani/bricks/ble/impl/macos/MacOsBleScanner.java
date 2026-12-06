@@ -47,6 +47,9 @@ public final class MacOsBleScanner implements BleScanner, BleNativeCallbacks {
 
     private static final Logger LOG = Logger.getLogger(MacOsBleScanner.class.getName());
 
+    /** Connection pointer returned by the native {@code connect} when the connection failed. */
+    private static final long NO_CONNECTION = 0L;
+
     /** Base name of the native shared library (without "lib" prefix or extension). */
     static final String LIBRARY_NAME = "ble-macos";
 
@@ -251,6 +254,14 @@ public final class MacOsBleScanner implements BleScanner, BleNativeCallbacks {
                 throw new java.util.concurrent.CompletionException(
                         new BleException("Connection to " + peripheralUuid
                                 + " failed: " + e.getMessage(), e));
+            }
+            if (connPtr == NO_CONNECTION) {
+                // The native layer reports a failed connection by returning a null pointer
+                // (the cause is printed on stderr with a [BLE] prefix).
+                LOG.warning(() -> "Connection to " + peripheralUuid + " failed: no native connection returned");
+                throw new java.util.concurrent.CompletionException(
+                        new BleException("Connection to " + peripheralUuid
+                                + " failed: the native layer returned no connection"));
             }
             final MacOsBleConnection conn = knownDevice != null
                     ? new MacOsBleConnection(connPtr, ptr, this, knownDevice)

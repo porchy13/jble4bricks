@@ -229,6 +229,22 @@ class WindowsBleScannerTest {
         );
     }
 
+    @Test
+    void connectPeripheral_whenBridgeReturnsNullPointer_futureCompletesExceptionally() {
+        when(bridge.connect(anyLong(), any())).thenReturn(0L);
+
+        final CompletableFuture<WindowsBleConnection> future =
+                scanner.connectPeripheral("addr-null");
+
+        final ExecutionException ex =
+                assertThrows(ExecutionException.class, future::get);
+        assertAll(
+            () -> assertTrue(ex.getCause() instanceof BleException),
+            () -> assertTrue(ex.getCause().getMessage().contains("addr-null")),
+            () -> assertTrue(ex.getCause().getMessage().contains("no connection"))
+        );
+    }
+
     /* ─────────────────────────────────────────────────────────────────────────
        disconnectNative / writeWithoutResponseNative / readCharacteristicNative /
        setNotifyNative — delegation to bridge

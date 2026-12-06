@@ -47,6 +47,9 @@ public final class LinuxBleScanner implements BleScanner, LinuxBleNativeCallback
 
     private static final Logger LOG = Logger.getLogger(LinuxBleScanner.class.getName());
 
+    /** Connection pointer returned by the native {@code connect} when the connection failed. */
+    private static final long NO_CONNECTION = 0L;
+
     /** Base name of the native shared library (without extension or "lib" prefix). */
     static final String LIBRARY_NAME = "ble-linux";
 
@@ -252,6 +255,14 @@ public final class LinuxBleScanner implements BleScanner, LinuxBleNativeCallback
                 throw new java.util.concurrent.CompletionException(
                         new BleException("Connection to " + devicePath
                                 + " failed: " + e.getMessage(), e));
+            }
+            if (connPtr == NO_CONNECTION) {
+                // The native layer reports a failed connection by returning a null pointer
+                // (the cause is printed on stderr with a [BLE] prefix).
+                LOG.warning(() -> "Connection to " + devicePath + " failed: no native connection returned");
+                throw new java.util.concurrent.CompletionException(
+                        new BleException("Connection to " + devicePath
+                                + " failed: the native layer returned no connection"));
             }
             final LinuxBleConnection conn = knownDevice != null
                     ? new LinuxBleConnection(connPtr, ptr, this, knownDevice)

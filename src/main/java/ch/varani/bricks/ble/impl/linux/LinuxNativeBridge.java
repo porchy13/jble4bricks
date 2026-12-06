@@ -91,7 +91,8 @@ interface LinuxNativeBridge {
      *
      * @param ctxPtr     opaque pointer to the {@code BleContext}
      * @param devicePath the BlueZ D-Bus object path of the device
-     * @return an opaque pointer to the allocated {@code BleConnectionContext}
+     * @return an opaque pointer to the allocated {@code BleConnectionContext},
+     *         or {@code 0} if the connection failed
      */
     long connect(long ctxPtr, @NonNull String devicePath);
 

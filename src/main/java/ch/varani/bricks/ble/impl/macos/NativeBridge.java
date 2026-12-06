@@ -88,7 +88,8 @@ interface NativeBridge {
      *
      * @param ctxPtr         opaque pointer to the {@code BleContext}
      * @param peripheralUuid the peripheral's CoreBluetooth UUID string
-     * @return an opaque pointer to the allocated {@code BleConnectionContext}
+     * @return an opaque pointer to the allocated {@code BleConnectionContext},
+     *         or {@code 0} if the connection failed
      */
     long connect(long ctxPtr, @NonNull String peripheralUuid);
 
