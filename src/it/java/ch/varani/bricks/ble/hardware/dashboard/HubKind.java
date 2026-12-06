@@ -48,7 +48,7 @@ enum HubKind {
     CIRCUIT_CUBES("Circuit Cubes", HardwareTestConfig.CIRCUIT_CUBES_INTERACTIVE_ID) {
         @Override
         boolean matches(final BleDevice device) {
-            return CircuitCubesProtocolConstants.DEVICE_NAME.equals(device.name());
+            return device.name().startsWith(CircuitCubesProtocolConstants.DEVICE_NAME);
         }
 
         @Override

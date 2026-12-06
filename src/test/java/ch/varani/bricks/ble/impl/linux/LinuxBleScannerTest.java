@@ -288,6 +288,23 @@ class LinuxBleScannerTest {
     }
 
     @Test
+    void writeWithResponseNative_delegatesToBridge() throws BleException {
+        final byte[] data = {0x01, 0x02};
+        scanner.writeWithResponseNative(CONN_PTR, "svc", "chr", data);
+        verify(bridge).writeWithResponse(CONN_PTR, "svc", "chr", data);
+    }
+
+    @Test
+    void writeWithResponseNative_bridgeThrows_propagatesBleException() throws BleException {
+        final byte[] data = {0x01};
+        doThrow(new BleException("WriteValue failed")).when(bridge)
+                .writeWithResponse(CONN_PTR, "svc", "chr", data);
+
+        assertThrows(BleException.class,
+                () -> scanner.writeWithResponseNative(CONN_PTR, "svc", "chr", data));
+    }
+
+    @Test
     void setNotifyNative_delegatesToBridge() {
         scanner.setNotifyNative(CONN_PTR, "svc", "chr", true);
         verify(bridge).setNotify(CONN_PTR, "svc", "chr", true);

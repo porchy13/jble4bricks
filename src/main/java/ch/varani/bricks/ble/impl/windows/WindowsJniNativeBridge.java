@@ -3,6 +3,8 @@ package ch.varani.bricks.ble.impl.windows;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
+import ch.varani.bricks.ble.api.BleException;
+
 /**
  * Production implementation of {@link WindowsNativeBridge} that delegates
  * every operation to the corresponding JNI {@code native} method in
@@ -133,6 +135,24 @@ final class WindowsJniNativeBridge implements WindowsNativeBridge {
             final @NonNull String characteristicUuid,
             final byte[] data) {
         nativeWriteWithoutResponse(connectionPtr, serviceUuid, characteristicUuid, data);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Delegates to
+     * {@code Java_ch_varani_bricks_ble_impl_windows_WindowsJniNativeBridge_nativeWriteWithResponse}
+     * in {@code BleBridge.cpp}, which calls
+     * {@code GattCharacteristic.WriteValueAsync()} with
+     * {@code GattWriteOption::WriteWithResponse}.
+     */
+    @Override
+    public void writeWithResponse(
+            final long connectionPtr,
+            final @NonNull String serviceUuid,
+            final @NonNull String characteristicUuid,
+            final byte[] data) throws BleException {
+        nativeWriteWithResponse(connectionPtr, serviceUuid, characteristicUuid, data);
     }
 
     /**
@@ -273,6 +293,24 @@ final class WindowsJniNativeBridge implements WindowsNativeBridge {
      */
     private native void nativeWriteWithoutResponse(
             long connectionPtr, String serviceUuid, String characteristicUuid, byte[] data);
+
+    /**
+     * Writes bytes to a GATT characteristic with response and waits for the
+     * peripheral's acknowledgement.
+     *
+     * <p>Native function:
+     * {@code Java_ch_varani_bricks_ble_impl_windows_WindowsJniNativeBridge_nativeWriteWithResponse}
+     * in {@code BleBridge.cpp}.
+     *
+     * @param connectionPtr      opaque pointer to the {@code BleConnectionContext}
+     * @param serviceUuid        GATT service UUID
+     * @param characteristicUuid GATT characteristic UUID
+     * @param data               bytes to write
+     * @throws BleException thrown by the native code when the write fails
+     */
+    private native void nativeWriteWithResponse(
+            long connectionPtr, String serviceUuid, String characteristicUuid, byte[] data)
+            throws BleException;
 
     /**
      * Reads the value of a GATT characteristic.

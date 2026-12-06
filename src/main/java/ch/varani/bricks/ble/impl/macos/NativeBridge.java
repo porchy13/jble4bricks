@@ -3,6 +3,8 @@ package ch.varani.bricks.ble.impl.macos;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
+import ch.varani.bricks.ble.api.BleException;
+
 /**
  * Abstraction over the CoreBluetooth JNI calls made by {@link MacOsBleScanner}.
  *
@@ -122,6 +124,28 @@ interface NativeBridge {
              @NonNull String serviceUuid,
             @NonNull String characteristicUuid,
             byte[] data);
+
+    /**
+     * Writes bytes to a GATT characteristic using
+     * {@code CBCharacteristicWriteWithResponse}.
+     *
+     * <p>Corresponds to
+     * {@code Java_ch_varani_bricks_ble_impl_macos_JniNativeBridge_nativeWriteWithResponse}
+     * in {@code BleBridge.m}, using
+     * {@code CBPeripheral writeValue:forCharacteristic:type:}.
+     *
+     * @param connectionPtr      opaque pointer to the {@code BleConnectionContext}
+     * @param serviceUuid        GATT service UUID string
+     * @param characteristicUuid GATT characteristic UUID string
+     * @param data               bytes to write
+     * @throws BleException if the characteristic is unknown, the peripheral
+     *                      rejects the write or does not acknowledge it
+     */
+    void writeWithResponse(
+            long connectionPtr,
+             @NonNull String serviceUuid,
+            @NonNull String characteristicUuid,
+            byte[] data) throws BleException;
 
     /**
      * Reads the current value of a GATT characteristic via

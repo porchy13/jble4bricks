@@ -75,12 +75,15 @@ public final class HardwareTestConfig {
      * Platform identifier of the Circuit Cubes cube used by the multi-hub dashboard
      * ({@code dashboard.MultiHubDashboardIT}). The dashboard lists it first, marked with a star.
      * Needed for a cube that was renamed (the dashboard otherwise recognises cubes by their
-     * default name {@code "Tenka"}). May be {@code null}.
+     * default name, which starts with {@code "Tenka"}, e.g. {@code "Tenkaf7be"}).
+     * May be {@code null}.
      *
      * <p>Known devices:
      * <ul>
      *   <li>macOS: {@code "EB7FB8C8-1830-F909-3E04-91BC815A9AAF"} (name: 'Tenka')</li>
      *   <li>Linux: {@code "/org/bluez/hci0/dev_FC_58_FA_CF_68_74"} (name: 'steam engine')</li>
+     *   <li>Linux: {@code "/org/bluez/hci0/dev_FC_58_FA_CE_F7_BE"} (name: 'Tenkaf7be',
+     *       recognised by its name prefix)</li>
      * </ul>
      */
     public static final String CIRCUIT_CUBES_INTERACTIVE_ID = IS_LINUX

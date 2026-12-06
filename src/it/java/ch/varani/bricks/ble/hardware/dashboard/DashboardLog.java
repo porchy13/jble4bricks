@@ -23,6 +23,10 @@ import java.util.logging.SimpleFormatter;
  * </ul>
  * Everything else (scan results, every BLE write, …) only goes to the log file.
  *
+ * <p>A message identical to the previous one is not added again: the previous
+ * line gets the new time and a repeat counter, so that a burst of identical
+ * warnings does not push everything else off the screen.
+ *
  * <p>Thread safety: thread-safe.
  */
 final class DashboardLog extends Handler {
@@ -39,24 +43,36 @@ final class DashboardLog extends Handler {
 
     private static final DateTimeFormatter TIME = DateTimeFormatter.ofPattern("HH:mm:ss");
 
+    /** A kept message, with the number of times it was received in a row. */
+    private record Line(String time, String message, boolean warning, int repeats) {
+        Entry toEntry() {
+            return new Entry(time + "  " + message + (repeats > 1 ? "  (×" + repeats + ")" : ""), warning);
+        }
+    }
+
     private final SimpleFormatter messageFormatter = new SimpleFormatter();
-    private final Deque<Entry> entries = new ArrayDeque<>();
+    private final Deque<Line> entries = new ArrayDeque<>();
 
     @Override
     public void publish(final LogRecord logRecord) {
         if (!isShown(logRecord)) {
             return;
         }
-        final StringBuilder text = new StringBuilder()
-                .append(LocalTime.ofInstant(logRecord.getInstant(), ZoneId.systemDefault()).format(TIME))
-                .append("  ")
-                .append(messageFormatter.formatMessage(logRecord));
+        final String time = LocalTime.ofInstant(logRecord.getInstant(), ZoneId.systemDefault()).format(TIME);
+        final StringBuilder text = new StringBuilder(messageFormatter.formatMessage(logRecord));
         if (logRecord.getThrown() != null && logRecord.getThrown().getMessage() != null) {
             text.append(" — ").append(logRecord.getThrown().getMessage());
         }
         final boolean warning = logRecord.getLevel().intValue() >= Level.WARNING.intValue();
+        final String message = text.toString().replace('\n', ' ');
         synchronized (entries) {
-            entries.addLast(new Entry(text.toString().replace('\n', ' '), warning));
+            final Line previous = entries.peekLast();
+            if (previous != null && previous.message().equals(message)) {
+                entries.removeLast();
+                entries.addLast(new Line(time, message, warning, previous.repeats() + 1));
+                return;
+            }
+            entries.addLast(new Line(time, message, warning, 1));
             while (entries.size() > CAPACITY) {
                 entries.removeFirst();
             }
@@ -71,8 +87,8 @@ final class DashboardLog extends Handler {
      */
     List<Entry> last(final int count) {
         synchronized (entries) {
-            final List<Entry> all = new ArrayList<>(entries);
-            return all.subList(Math.max(0, all.size() - count), all.size());
+            final List<Line> all = new ArrayList<>(entries);
+            return all.subList(Math.max(0, all.size() - count), all.size()).stream().map(Line::toEntry).toList();
         }
     }
 

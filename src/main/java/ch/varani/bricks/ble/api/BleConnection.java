@@ -45,6 +45,26 @@ public interface BleConnection extends AutoCloseable {
             byte[] data);
 
     /**
+     * Writes a byte array to the specified GATT characteristic and waits
+     * for the peripheral to acknowledge it (Write With Response, ATT Write
+     * Request).
+     *
+     * <p>The returned future completes with {@link Void} ({@code null}) once
+     * the peripheral has acknowledged the write, or completes
+     * exceptionally with a {@link BleException} on failure.
+     *
+     * @param serviceUuid        the UUID string of the GATT service
+     * @param characteristicUuid the UUID string of the GATT characteristic
+     * @param data               the bytes to write; must not be empty
+     * @return a future that completes once the peripheral has acknowledged the write
+     */
+    @NonNull
+    CompletableFuture<Void> writeWithResponse(
+            @NonNull String serviceUuid,
+            @NonNull String characteristicUuid,
+            byte[] data);
+
+    /**
      * Subscribes to notifications from the specified GATT characteristic.
      *
      * <p>Returns a {@link Publisher} that emits byte arrays for every

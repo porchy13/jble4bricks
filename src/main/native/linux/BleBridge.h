@@ -156,6 +156,29 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithoutResp
         jstring serviceUuid, jstring characteristicUuid, jbyteArray data);
 
 /**
+ * Writes bytes to a GATT characteristic via
+ * org.bluez.GattCharacteristic1.WriteValue with the "request" type (ATT Write
+ * Request): returns once the peripheral has acknowledged the write.
+ *
+ * Corresponds to LinuxJniNativeBridge.nativeWriteWithResponse().
+ *
+ * @param env                JNI environment pointer
+ * @param obj                instance of LinuxJniNativeBridge (unused)
+ * @param connectionPtr      opaque pointer to BleConnectionContext
+ * @param serviceUuid        jstring GATT service UUID
+ * @param characteristicUuid jstring GATT characteristic UUID
+ * @param data               jbyteArray payload to write
+ *
+ * Throws ch.varani.bricks.ble.api.BleException when the connection is closed,
+ * the characteristic is unknown, or WriteValue returns a D-Bus error (for
+ * example when the peripheral rejects the write).
+ */
+JNIEXPORT void JNICALL
+Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithResponse(
+        JNIEnv *env, jobject obj, jlong connectionPtr,
+        jstring serviceUuid, jstring characteristicUuid, jbyteArray data);
+
+/**
  * Reads the current value of a GATT characteristic via
  * org.bluez.GattCharacteristic1.ReadValue.
  *

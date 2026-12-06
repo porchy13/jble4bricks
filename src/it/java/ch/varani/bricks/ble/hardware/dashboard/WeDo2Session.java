@@ -7,8 +7,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
-import com.googlecode.lanterna.TextColor;
-
 import ch.varani.bricks.ble.api.dsl.ConnectionDsl;
 import ch.varani.bricks.ble.api.dsl.WeDo2Dsl;
 import ch.varani.bricks.ble.device.lego.LegoProtocolConstants;
@@ -28,7 +26,8 @@ import ch.varani.bricks.ble.device.lego.WeDo2SensorMode;
  * plays the previous or next note of a C major scale.
  *
  * <p><b>Battery:</b> the level comes from the standard Battery Service
- * (0x180F / 0x2A19). As a cross-check, the hub's internal voltage sensor
+ * (0x180F / 0x2A19), notified by the hub and read again by every
+ * {@linkplain #keepAlive() keep-alive request}. As a cross-check, the hub's internal voltage sensor
  * (port {@link LegoProtocolConstants#WEDO2_PORT_VOLTAGE_SENSOR}) is subscribed
  * too and its reading is shown in volts next to the percentage.
  */
@@ -103,6 +102,7 @@ final class WeDo2Session extends HubSession {
     private volatile int noteIndex = FIRST_NOTE;
     private volatile int lastDistanceCm = -1;
     private volatile WeDo2Dsl wedo;
+    private volatile Component ledComponent;
 
     WeDo2Session(final String deviceId, final String deviceName, final DashboardContext context) {
         super(HubKind.WEDO2, deviceId, deviceName, context);
@@ -121,6 +121,7 @@ final class WeDo2Session extends HubSession {
         final Component led = component(LED_PORT, "LED");
         describe(led, Kind.SETTING, "lumière du hub");
         led.reading(ledText());
+        ledComponent = led;
 
         // Battery: standard Battery Service (0x180F / 0x2A19), read once then notified.
         conn.notifications(LegoProtocolConstants.WEDO2_BATTERY_SERVICE_UUID,
@@ -175,8 +176,25 @@ final class WeDo2Session extends HubSession {
             return;
         }
         final int level = data[0] & 0xFF;
-        if (battery.getAndSet(level) != level) {
+        final int previous = battery.getAndSet(level);
+        if (previous < 0) {
             LOG.info(() -> label() + " : batterie " + level + " % (" + source + " 0x2A19, brut " + hex(data) + ")");
+        } else if (previous != level) {
+            LOG.fine(() -> label() + " : batterie " + level + " % (" + source + " 0x2A19, brut " + hex(data) + ")");
+        }
+    }
+
+    /** Reads the battery level (0x2A19), which the hub answers only while connected. */
+    @Override
+    protected void keepAlive() throws Exception {
+        final ConnectionDsl conn = connection();
+        if (conn == null) {
+            return;
+        }
+        final byte[] data = conn.read(LegoProtocolConstants.WEDO2_BATTERY_SERVICE_UUID,
+                LegoProtocolConstants.WEDO2_BATTERY_LEVEL_UUID).get(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        if (data != null) {
+            onBatteryLevel(data, "lecture");
         }
     }
 
@@ -184,6 +202,7 @@ final class WeDo2Session extends HubSession {
         if (msg.length < 2) {
             return;
         }
+        portsReported();
         final int portId = msg[0] & 0xFF;
         final WeDo2Port port = externalPort(portId);
         if (port == null) {
@@ -297,6 +316,10 @@ final class WeDo2Session extends HubSession {
         try {
             wedo.setLedColor(color).get(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
             ledColor.set(color);
+            final Component led = ledComponent;
+            if (led != null) {
+                led.reading(ledText());
+            }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
@@ -311,29 +334,29 @@ final class WeDo2Session extends HubSession {
     }
 
     private String ledText() {
+        final String shown = ledColor.get().name().toLowerCase();
         return ledChoice == LED_AUTO
-                ? "auto (rouge si ≤ " + DISTANCE_CLOSE_CM + " cm)"
-                : WeDo2LedColor.values()[ledChoice - 1].name().toLowerCase();
+                ? "auto: " + shown
+                : shown;
     }
+
 
     private String noteText() {
         final Note note = NOTES.get(noteIndex);
-        return note.name() + "  " + note.hertz() + " Hz  (←/→ joue)";
+        return note.name() + "  " + note.hertz() + " Hz  (←/→)";
     }
 
     @Override
-    protected void renderBattery(final PanelWriter writer) {
+    protected int batteryPercent() {
+        return battery.get();
+    }
+
+    @Override
+    protected String batteryDetail() {
         final double v = volts;
-        renderBatteryPercent(writer, battery.get(),
-                Double.isNaN(v) ? "" : String.format("  (%.2f V mesurés)", v));
+        return Double.isNaN(v) ? "" : String.format("  (%.2f V mesurés)", v);
     }
 
-    @Override
-    protected void renderExtras(final PanelWriter writer) {
-        writer.blank();
-        final WeDo2LedColor color = ledColor.get();
-        writer.line("● LED actuellement " + color.name().toLowerCase(), ledAnsi(color));
-    }
 
     private static WeDo2Port externalPort(final int portId) {
         for (final WeDo2Port port : WeDo2Port.values()) {
@@ -344,18 +367,4 @@ final class WeDo2Session extends HubSession {
         return null;
     }
 
-    private static TextColor ledAnsi(final WeDo2LedColor color) {
-        return switch (color) {
-            case BLACK -> TextColor.ANSI.BLACK_BRIGHT;
-            case PINK, RED -> TextColor.ANSI.RED_BRIGHT;
-            case PURPLE -> TextColor.ANSI.MAGENTA;
-            case BLUE -> TextColor.ANSI.BLUE_BRIGHT;
-            case LIGHT_BLUE -> TextColor.ANSI.CYAN_BRIGHT;
-            case CYAN -> TextColor.ANSI.CYAN;
-            case GREEN -> TextColor.ANSI.GREEN;
-            case YELLOW -> TextColor.ANSI.YELLOW_BRIGHT;
-            case ORANGE -> TextColor.ANSI.YELLOW;
-            case WHITE -> TextColor.ANSI.WHITE_BRIGHT;
-        };
-    }
 }

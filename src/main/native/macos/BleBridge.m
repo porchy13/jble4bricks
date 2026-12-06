@@ -68,6 +68,9 @@ static const NSTimeInterval CONNECT_TIMEOUT = 15.0;
 /** Maximum time (seconds) to wait for a GATT read to complete. */
 static const NSTimeInterval READ_TIMEOUT = 10.0;
 
+/** Maximum time (seconds) to wait for the acknowledgement of a write with response. */
+static const NSTimeInterval WRITE_TIMEOUT = 10.0;
+
 /* ═══════════════════════════════════════════════════════════════════════════
    Forward declarations
    ═══════════════════════════════════════════════════════════════════════════ */
@@ -121,6 +124,16 @@ typedef struct {
 
     /* Semaphore posted when a characteristic read completes. */
     dispatch_semaphore_t    readDone;
+
+    /* Semaphore posted when a write with response is acknowledged (or fails). */
+    dispatch_semaphore_t    writeDone;
+
+    /* Binary semaphore (initial value 1): one write with response at a time,
+     * so that each acknowledgement is matched with its own write. */
+    dispatch_semaphore_t    writeLock;
+
+    /* Error of the last write with response, or nil on success. */
+    NSError                *__strong lastWriteError;
 
     /*
      * Number of services whose characteristic discovery has not yet completed.
@@ -710,17 +723,26 @@ static CBCharacteristic *findCharacteristic(
    ─────────────────────────────────────────────────────────────────────────── */
 
 /**
- * peripheral:didWriteValueForCharacteristic:error: — write-with-response
- * confirmation (not used for WriteWithoutResponse, but kept for completeness).
+ * peripheral:didWriteValueForCharacteristic:error: — acknowledgement of a
+ * write with response (CBCharacteristicWriteWithResponse). Stores the error, if
+ * any, and wakes up nativeWriteWithResponse. Never called for writes without
+ * response.
  */
 - (void)peripheral:(CBPeripheral *)peripheral
     didWriteValueForCharacteristic:(CBCharacteristic *)characteristic
     error:(NSError *)error {
 
-    (void)peripheral;
     (void)characteristic;
-    (void)error;
-    /* Write-without-response paths do not wait for this callback. */
+    BleConnectionContext *conn = [self connectionForPeripheral:peripheral];
+    if (conn == nil) {
+        return;
+    }
+    if (error != nil) {
+        os_log_error(BLE_LOG_GATT, "didWriteValueForCharacteristic failed: %{public}@",
+                error.localizedDescription);
+    }
+    conn->lastWriteError = error;
+    dispatch_semaphore_signal(conn->writeDone);
 }
 
 @end
@@ -986,6 +1008,8 @@ Java_ch_varani_bricks_ble_impl_macos_JniNativeBridge_nativeConnect(
     conn->discoveryDone = dispatch_semaphore_create(0);
     conn->connectDone   = dispatch_semaphore_create(0);
     conn->readDone      = dispatch_semaphore_create(0);
+    conn->writeDone     = dispatch_semaphore_create(0);
+    conn->writeLock     = dispatch_semaphore_create(1);
     conn->lastOpError   = NO;
 
     /* Register the connection context in the delegate's map and set the
@@ -1103,6 +1127,80 @@ Java_ch_varani_bricks_ble_impl_macos_JniNativeBridge_nativeWriteWithoutResponse(
                     svcStr, chrStr);
         }
     });
+}
+
+/**
+ * Java_ch_varani_bricks_ble_impl_macos_JniNativeBridge_nativeWriteWithResponse
+ *
+ * Calls CBPeripheral.writeValue:forCharacteristic:type: with
+ * CBCharacteristicWriteWithResponse, then waits (up to WRITE_TIMEOUT seconds)
+ * for peripheral:didWriteValueForCharacteristic:error: to acknowledge it.
+ *
+ * Throws ch.varani.bricks.ble.api.BleException if the characteristic is
+ * unknown, the peripheral reports an error, or no acknowledgement arrives in
+ * time.
+ */
+JNIEXPORT void JNICALL
+Java_ch_varani_bricks_ble_impl_macos_JniNativeBridge_nativeWriteWithResponse(
+        JNIEnv *env, jobject self, jlong connectionPtr,
+        jstring serviceUuid, jstring characteristicUuid, jbyteArray data) {
+
+    (void)self;
+
+    BleConnectionContext *conn = (BleConnectionContext *)(uintptr_t)connectionPtr;
+
+    NSString *svcStr = nsStringFromJString(env, serviceUuid);
+    NSString *chrStr = nsStringFromJString(env, characteristicUuid);
+
+    jsize    len   = (*env)->GetArrayLength(env, data);
+    jbyte   *bytes = (*env)->GetByteArrayElements(env, data, NULL);
+    NSData  *nsData = [NSData dataWithBytes:bytes length:(NSUInteger)len];
+    (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
+
+    dispatch_semaphore_wait(conn->writeLock, DISPATCH_TIME_FOREVER);
+    __block BOOL found = NO;
+    conn->lastWriteError = nil;
+    dispatch_sync(conn->ctx->bleQueue, ^{
+        CBCharacteristic *chr = findCharacteristic(conn->peripheral, svcStr, chrStr);
+        if (chr != nil) {
+            found = YES;
+            [conn->peripheral writeValue:nsData
+                       forCharacteristic:chr
+                                    type:CBCharacteristicWriteWithResponse];
+        }
+    });
+    if (!found) {
+        os_log_error(BLE_LOG_GATT,
+                "nativeWriteWithResponse: characteristic not found svc=%{public}@ chr=%{public}@",
+                svcStr, chrStr);
+        dispatch_semaphore_signal(conn->writeLock);
+        (*env)->ThrowNew(env,
+                (*env)->FindClass(env, "ch/varani/bricks/ble/api/BleException"),
+                "writeWithResponse: characteristic not found");
+        return;
+    }
+
+    const long result = dispatch_semaphore_wait(
+            conn->writeDone,
+            dispatch_time(DISPATCH_TIME_NOW,
+                    (int64_t)(WRITE_TIMEOUT * NSEC_PER_SEC)));
+    NSError *error = conn->lastWriteError;
+    dispatch_semaphore_signal(conn->writeLock);
+    if (result != 0) {
+        os_log_error(BLE_LOG_GATT,
+                "nativeWriteWithResponse timed out: svc=%{public}@ chr=%{public}@",
+                svcStr, chrStr);
+        (*env)->ThrowNew(env,
+                (*env)->FindClass(env, "ch/varani/bricks/ble/api/BleException"),
+                "writeWithResponse: no acknowledgement from the peripheral");
+        return;
+    }
+    if (error != nil) {
+        (*env)->ThrowNew(env,
+                (*env)->FindClass(env, "ch/varani/bricks/ble/api/BleException"),
+                [[NSString stringWithFormat:@"writeWithResponse failed: %@",
+                        error.localizedDescription] UTF8String]);
+    }
 }
 
 /**

@@ -16,7 +16,14 @@ public final class CircuitCubesProtocolConstants {
     // Discovery
     // =========================================================================
 
-    /** Advertised BLE device name for Circuit Cubes. */
+    /**
+     * Default advertised BLE device name for Circuit Cubes, or its prefix.
+     *
+     * <p>Depending on the firmware, a cube advertises either exactly {@code "Tenka"} or
+     * {@code "Tenka"} followed by the last four hex digits of its MAC address
+     * (e.g. {@code "Tenkaf7be"}). Match advertised names with {@link String#startsWith}.
+     * A cube renamed by its owner no longer carries this prefix.
+     */
     public static final String DEVICE_NAME = "Tenka";
 
     // =========================================================================

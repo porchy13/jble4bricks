@@ -381,7 +381,9 @@ playDuploSound(0x01,LegoProtocolConstants.DUPLO_SOUND_HORN).
 
 get();
 
-// Send a raw LWP message (must be a complete, valid LWP packet)
+// Send a raw LWP message (must be a complete, valid LWP packet).
+// Like every LegoDsl command, it is written with response: the future
+// completes once the hub has acknowledged it.
     lego.
 
 writeRaw(new byte[] {
@@ -959,17 +961,33 @@ BleConnection connection = device.connect().get()){
 
 ### Write to a GATT characteristic
 
+Two kinds of write are available:
+
+- `writeWithoutResponse` sends an ATT Write Command: the future completes as
+  soon as the platform has accepted the write, without any acknowledgement
+  from the peripheral.
+- `writeWithResponse` sends an ATT Write Request: the future completes once
+  the peripheral has acknowledged the write, and completes exceptionally with
+  a `BleException` if the peripheral rejects it or the connection is lost.
+
+Use `writeWithResponse` for peripherals that ignore Write Commands. LEGO
+Powered Up hubs are among them: `LegoDsl` always writes with response.
+
 ```java
-// Write Without Response
-CompletableFuture<Void> write = connection.writeWithoutResponse(
+// Write With Response: completes once the hub has acknowledged the write
+CompletableFuture<Void> write = connection.writeWithResponse(
         LegoProtocolConstants.HUB_SERVICE_UUID,
         LegoProtocolConstants.HUB_CHARACTERISTIC_UUID,
         new byte[] {0x05, 0x00, 0x01, 0x06, 0x05}  // request battery voltage
     );
-write.
+write.get();
 
-get();
+// Write Without Response: completes once the write is handed to the platform
+connection.writeWithoutResponse(serviceUuid, characteristicUuid, payload).get();
 ```
+
+The same two methods are available on `ConnectionDsl`
+(`connectionDsl.writeWithResponse(...)`, `connectionDsl.writeWithoutResponse(...)`).
 
 ### Read from a GATT characteristic
 

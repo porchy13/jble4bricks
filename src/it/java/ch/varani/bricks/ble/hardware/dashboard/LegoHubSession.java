@@ -1,5 +1,6 @@
 package ch.varani.bricks.ble.hardware.dashboard;
 
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -7,6 +8,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import ch.varani.bricks.ble.api.dsl.ConnectionDsl;
 import ch.varani.bricks.ble.api.dsl.LegoDsl;
+import ch.varani.bricks.ble.device.lego.LegoColor;
 import ch.varani.bricks.ble.device.lego.LegoProtocolConstants;
 
 /**
@@ -23,7 +25,14 @@ import ch.varani.bricks.ble.device.lego.LegoProtocolConstants;
  *   <li>sensors are listed but not read.</li>
  * </ul>
  *
- * <p>Battery level comes from the Battery Voltage hub property.
+ * <p>Internal devices are shown as well when the hub reports them: the hub
+ * RGB LED is a {@link Kind#SETTING} row cycling through the LWP3 colours, and
+ * the internal motion sensors (tilt, accelerometer, gyroscope) and the
+ * temperature sensor are listed. The current and voltage sensors are not
+ * shown: the battery level already covers them.
+ *
+ * <p>Battery level comes from the Battery Voltage hub property, requested
+ * again by every {@linkplain #keepAlive() keep-alive request}.
  */
 final class LegoHubSession extends HubSession {
 
@@ -84,6 +93,17 @@ final class LegoHubSession extends HubSession {
             LegoProtocolConstants.DEVICE_TYPE_TRAIN_MOTOR,
             LegoProtocolConstants.DEVICE_TYPE_DUPLO_TRAIN_BASE_MOTOR);
 
+    /** Display names of the internal sensors shown on the panel. */
+    private static final Map<Integer, String> INTERNAL_SENSORS = Map.of(
+            LegoProtocolConstants.DEVICE_TYPE_MOVE_HUB_TILT_SENSOR, "capteur d'inclinaison interne",
+            LegoProtocolConstants.DEVICE_TYPE_TECHNIC_MEDIUM_HUB_TILT_SENSOR, "capteur d'inclinaison interne",
+            LegoProtocolConstants.DEVICE_TYPE_TECHNIC_MEDIUM_HUB_ACCELEROMETER, "accéléromètre interne",
+            LegoProtocolConstants.DEVICE_TYPE_TECHNIC_MEDIUM_HUB_GYRO_SENSOR, "gyroscope interne",
+            LegoProtocolConstants.DEVICE_TYPE_TECHNIC_MEDIUM_HUB_TEMPERATURE_SENSOR, "température interne");
+
+    /** Value of {@link #ledIndex} until the LED colour is changed from the dashboard. */
+    private static final int LED_UNCHANGED = -1;
+
     /** Display names of the known IO types. */
     private static final Map<Integer, String> NAMES = Map.ofEntries(
             Map.entry(LegoProtocolConstants.DEVICE_TYPE_SIMPLE_MEDIUM_LINEAR_MOTOR, "moteur M (simple)"),
@@ -108,6 +128,7 @@ final class LegoHubSession extends HubSession {
 
     private final AtomicInteger battery = new AtomicInteger(-1);
     private volatile LegoDsl lego;
+    private volatile int ledIndex = LED_UNCHANGED;
 
     LegoHubSession(final String deviceId, final String deviceName, final DashboardContext context) {
         super(HubKind.LEGO_HUB, deviceId, deviceName, context);
@@ -117,6 +138,7 @@ final class LegoHubSession extends HubSession {
     protected void initialise(final ConnectionDsl conn) throws Exception {
         final LegoDsl dsl = conn.asLego();
         lego = dsl;
+        ledIndex = LED_UNCHANGED;
         for (final int portId : EXPECTED_PORTS) {
             component(portId, portName(portId));
         }
@@ -124,6 +146,12 @@ final class LegoHubSession extends HubSession {
         scheduleDetectionTimeout();
         dsl.enableBatteryVoltageUpdates().get(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
         dsl.requestBatteryVoltage().get(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    }
+
+    /** Requests the Battery Voltage property; the answer arrives as a Hub Properties update. */
+    @Override
+    protected void keepAlive() throws Exception {
+        lego.requestBatteryVoltage().get(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
     }
 
     private void onMessage(final byte[] msg) {
@@ -142,13 +170,24 @@ final class LegoHubSession extends HubSession {
                 && msg.length >= BATTERY_UPDATE_LENGTH
                 && (msg[3] & 0xFF) == LegoProtocolConstants.HUB_PROP_BATTERY_VOLTAGE
                 && (msg[4] & 0xFF) == LegoProtocolConstants.HUB_PROP_OP_UPDATE) {
-            battery.set(msg[5] & 0xFF);
+            final int level = msg[5] & 0xFF;
+            final int previous = battery.getAndSet(level);
+            if (previous < 0) {
+                LOG.info(() -> label() + " : batterie " + level + " %");
+            } else if (previous != level) {
+                LOG.fine(() -> label() + " : batterie " + level + " %");
+            }
         }
     }
 
     private void onAttachedIo(final byte[] msg) {
+        if (msg.length < 5) {
+            return;
+        }
+        portsReported();
         final int portId = msg[3] & 0xFF;
-        if (portId >= FIRST_INTERNAL_PORT || msg.length < 5) {
+        if (portId >= FIRST_INTERNAL_PORT) {
+            onInternalDevice(portId, msg);
             return;
         }
         final Component c = component(portId, portName(portId));
@@ -172,6 +211,39 @@ final class LegoHubSession extends HubSession {
         } else {
             describe(c, Kind.SENSOR, name + " (non lu)");
         }
+    }
+
+    /** Shows the internal devices worth a row: the hub LED and the motion and temperature sensors. */
+    private void onInternalDevice(final int portId, final byte[] msg) {
+        if ((msg[4] & 0xFF) != EVENT_ATTACHED || msg.length < ATTACHED_IO_LENGTH) {
+            return;
+        }
+        final int ioType = (msg[5] & 0xFF) | (msg[6] & 0xFF) << 8;
+        if (ioType == LegoProtocolConstants.IO_TYPE_RGB_LIGHT) {
+            final Component led = component(portId, "LED");
+            describe(led, Kind.SETTING, "lumière du hub");
+            led.reading(ledText());
+        } else if (INTERNAL_SENSORS.containsKey(ioType)) {
+            describe(component(portId, String.format("%02X", portId)), Kind.SENSOR,
+                    INTERNAL_SENSORS.get(ioType) + " (non lu)");
+        }
+    }
+
+    @Override
+    protected void applyStep(final Component component, final int direction) throws Exception {
+        final LegoColor[] colors = LegoColor.values();
+        final int next = ledIndex == LED_UNCHANGED
+                ? (direction > 0 ? 0 : colors.length - 1)
+                : Math.floorMod(ledIndex + direction, colors.length);
+        lego.setHubLedColor(component.portId(), colors[next]).get(COMMAND_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        ledIndex = next;
+        component.reading(ledText());
+    }
+
+    private String ledText() {
+        final int index = ledIndex;
+        return (index == LED_UNCHANGED ? "couleur du hub" : LegoColor.values()[index].name().toLowerCase(Locale.ROOT))
+                + "  (←/→)";
     }
 
     private void subscribePosition(final Component c) {
@@ -204,8 +276,8 @@ final class LegoHubSession extends HubSession {
     }
 
     @Override
-    protected void renderBattery(final PanelWriter writer) {
-        renderBatteryPercent(writer, battery.get(), "");
+    protected int batteryPercent() {
+        return battery.get();
     }
 
     private static String portName(final int portId) {

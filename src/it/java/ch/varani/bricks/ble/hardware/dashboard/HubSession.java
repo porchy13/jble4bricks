@@ -1,5 +1,6 @@
 package ch.varani.bricks.ble.hardware.dashboard;
 
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -9,6 +10,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Flow;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.LockSupport;
@@ -35,6 +37,13 @@ import ch.varani.bricks.ble.hardware.HardwareTestConfig;
  * subclasses call {@link #component(int, String)} and {@link #describe} when the
  * hub announces that a motor or a sensor was plugged in or removed. The
  * controls offered on the panel follow the kind of each component.
+ *
+ * <p>The library reports no disconnection event. A hub that switches itself
+ * off (flat battery) or goes out of range is noticed by the first command it
+ * rejects: every {@value #KEEP_ALIVE_SECONDS} s a {@link #keepAlive()} request
+ * (a battery query, which also refreshes the level shown) is sent for that
+ * purpose. The session then releases the connection, stops sending commands
+ * and offers to reconnect, instead of reporting every rejected command.
  *
  * <p>Thread safety: state is read by the rendering thread and written by the
  * hub executor and the notification threads; all of it is {@code volatile} or
@@ -154,14 +163,35 @@ abstract class HubSession {
     /** Time the hub has to report its ports before the remaining ones are marked undetected. */
     static final long DETECTION_TIMEOUT_SECONDS = 3;
 
+    /** Interval between two {@link #keepAlive()} requests. */
+    static final long KEEP_ALIVE_SECONDS = 5;
+
     /** Pause before disconnecting, so that the last stop commands leave the radio. */
     private static final long DRAIN_BEFORE_DISCONNECT_MILLIS = 300;
 
-    /** Width of the port name column (A, B, LED…). */
-    private static final int PORT_NAME_WIDTH = 5;
+    /** Separator between the status and the device identifier on the first line. */
+    private static final String ID_SEPARATOR = "   ID ";
 
-    /** Width of the component description column. */
-    private static final int DESCRIPTION_WIDTH = 20;
+    /** Width of the selection marker ({@code "> "}) in front of a port. */
+    private static final int SELECTION_MARK_WIDTH = 2;
+
+    /** Room kept for the gauge and its value before a description column is shown. */
+    private static final int CONTROL_MIN_WIDTH = 22;
+
+    /** Narrowest useful description column; below this it is left out. */
+    private static final int DESCRIPTION_MIN_WIDTH = 7;
+
+    /** Width of the text after a speed gauge: {@code " +100 %  360°"}. */
+    private static final int CONTROL_TEXT_WIDTH = 13;
+
+    /** Narrowest speed gauge. */
+    private static final int BAR_MIN_WIDTH = 6;
+
+    /** Widest speed gauge. */
+    private static final int BAR_MAX_WIDTH = 20;
+
+    /** Width of the text around a battery gauge: label, percentage and voltage. */
+    private static final int BATTERY_TEXT_WIDTH = 32;
 
     /** Logger shared by all sessions; its messages appear on the dashboard. */
     protected static final Logger LOG = Logger.getLogger(HubSession.class.getName());
@@ -180,6 +210,8 @@ abstract class HubSession {
     private volatile String detail = "en attente du scanner";
     private volatile long statusSinceNanos = System.nanoTime();
     private volatile ConnectionDsl connection;
+    private volatile ScheduledFuture<?> keepAliveTask;
+    private volatile boolean portsReported;
 
     /**
      * Creates a session; call {@link #connect()} to start it.
@@ -259,19 +291,33 @@ abstract class HubSession {
     }
 
     /**
-     * Writes the battery line of the panel.
+     * Battery level shown on the panel.
      *
-     * @param writer the panel being drawn
+     * @return level in percent, or a negative number while it is not known
      */
-    protected abstract void renderBattery(PanelWriter writer);
+    protected abstract int batteryPercent();
 
     /**
-     * Writes brand-specific lines below the components (LED…).
+     * Extra battery information shown after the percentage when there is room,
+     * e.g. the measured voltage.
      *
-     * @param writer the panel being drawn
+     * @return the text, possibly empty
      */
-    protected void renderExtras(final PanelWriter writer) {
-        // No extra lines by default.
+    protected String batteryDetail() {
+        return "";
+    }
+
+
+    /**
+     * Sends a request the hub accepts only while it is connected, typically a
+     * battery query. Called every {@value #KEEP_ALIVE_SECONDS} s on the hub
+     * executor while the hub is ready; a failure means the connection is lost.
+     * Does nothing by default.
+     *
+     * @throws Exception if the request fails
+     */
+    protected void keepAlive() throws Exception {
+        // No request by default: the loss is then noticed by the next command.
     }
 
     /** Releases brand-specific resources (scheduled tasks…). Runs on the hub executor. */
@@ -334,10 +380,38 @@ abstract class HubSession {
         context.scheduler().schedule(() -> {
             for (final Component c : components) {
                 if (c.kind == Kind.DETECTING) {
-                    describe(c, Kind.UNDETECTED, "non signalé (commandé comme moteur)");
+                    onDetectionTimeout(c);
                 }
             }
         }, DETECTION_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+    }
+
+    /**
+     * Records that the hub reports what is plugged into its ports. Subclasses
+     * call it on every attached-I/O message, internal ports included.
+     */
+    protected final void portsReported() {
+        portsReported = true;
+    }
+
+    /**
+     * Decides what a port the hub did not report within
+     * {@link #DETECTION_TIMEOUT_SECONDS} becomes.
+     *
+     * <p>A hub that reports its ports announces only those with something
+     * plugged in: once it has reported at least one port (internal ones
+     * included), a port it kept silent about is empty. A hub that reported
+     * nothing at all may simply not report its ports, so the port is then
+     * offered as a plain motor.
+     *
+     * @param component a port still being detected
+     */
+    protected void onDetectionTimeout(final Component component) {
+        if (portsReported) {
+            describe(component, Kind.EMPTY, "rien de branché");
+        } else {
+            describe(component, Kind.UNDETECTED, "non signalé (commandé comme moteur)");
+        }
     }
 
     /**
@@ -414,9 +488,13 @@ abstract class HubSession {
             connection = conn;
 
             phase = Status.INITIALISING;
+            components.clear();
+            portsReported = false;
             setStatus(Status.INITIALISING, "");
             initialise(conn);
             setStatus(Status.READY, "");
+            keepAliveTask = context.scheduler().scheduleAtFixedRate(() -> runOnHub(this::doKeepAlive),
+                    KEEP_ALIVE_SECONDS, KEEP_ALIVE_SECONDS, TimeUnit.SECONDS);
             LOG.info(() -> label() + " : prêt.");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
@@ -436,10 +514,72 @@ abstract class HubSession {
         };
         setStatus(Status.FAILED, what);
         LOG.warning(() -> label() + " : " + what + " — r = réessayer, x = retirer");
+        release();
+    }
+
+    /** Sends the keep-alive request. Runs on the hub executor. */
+    private void doKeepAlive() {
+        if (!isReady()) {
+            return;
+        }
+        try {
+            keepAlive();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            connectionLost(rootMessage(e));
+        }
+    }
+
+    /**
+     * Reports a command the hub rejected. Runs on the hub executor.
+     *
+     * <p>A command the session itself does not support is only reported. Any
+     * other failure means that the hub no longer answers: the connection is
+     * released once, and the commands still queued are dropped.
+     */
+    private void commandFailed(final String what, final Exception e) {
+        if (e instanceof UnsupportedOperationException) {
+            LOG.warning(() -> label() + " : " + what + " : " + e.getMessage());
+            return;
+        }
+        connectionLost(what + " refusée : " + rootMessage(e));
+    }
+
+    /** Marks a ready hub as lost and releases its connection. Runs on the hub executor. */
+    private void connectionLost(final String reason) {
+        if (status != Status.READY) {
+            return;
+        }
+        setStatus(Status.FAILED, "connexion perdue (pile vide, hub éteint ou hors de portée ?)");
+        LOG.warning(() -> label() + " : connexion perdue (pile vide, hub éteint ou hors de portée ?) — "
+                + reason + " — r = reconnecter, x = retirer");
+        release();
+    }
+
+    /**
+     * Stops the keep-alive requests, releases brand-specific resources and
+     * closes the connection, if any. Runs on the hub executor.
+     */
+    private void release() {
+        final ScheduledFuture<?> task = keepAliveTask;
+        keepAliveTask = null;
+        if (task != null) {
+            task.cancel(false);
+        }
+        onClose();
+        final ConnectionDsl conn = connection;
+        connection = null;
+        if (conn != null) {
+            try {
+                conn.done();
+            } catch (BleException e) {
+                LOG.fine(() -> label() + " : erreur de déconnexion : " + e.getMessage());
+            }
+        }
     }
 
     private void doClose() {
-        final ConnectionDsl conn = connection;
         if (status == Status.READY) {
             for (final Component c : components) {
                 if (c.controllable()) {
@@ -448,15 +588,7 @@ abstract class HubSession {
             }
             LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(DRAIN_BEFORE_DISCONNECT_MILLIS));
         }
-        onClose();
-        if (conn != null) {
-            try {
-                conn.done();
-            } catch (BleException e) {
-                LOG.warning(() -> label() + " : erreur de déconnexion : " + e.getMessage());
-            }
-        }
-        connection = null;
+        release();
         setStatus(Status.CLOSED, "");
         LOG.info(() -> label() + " : déconnecté.");
     }
@@ -494,11 +626,13 @@ abstract class HubSession {
         if (c.kind == Kind.SETTING) {
             commands.execute(() -> {
                 try {
-                    applyStep(c, direction);
+                    if (isReady()) {
+                        applyStep(c, direction);
+                    }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 } catch (Exception e) {
-                    LOG.warning(() -> label() + " : réglage " + c.portName + " refusé : " + rootMessage(e));
+                    commandFailed("réglage " + c.portName, e);
                 }
             });
             return;
@@ -507,11 +641,13 @@ abstract class HubSession {
             final int degrees = direction * POSITION_STEP_DEGREES;
             commands.execute(() -> {
                 try {
-                    applyRotation(c, degrees);
+                    if (isReady()) {
+                        applyRotation(c, degrees);
+                    }
                 } catch (InterruptedException e) {
                     Thread.currentThread().interrupt();
                 } catch (Exception e) {
-                    LOG.warning(() -> label() + " : rotation port " + c.portName + " refusée : " + rootMessage(e));
+                    commandFailed("rotation port " + c.portName, e);
                 }
             });
             return;
@@ -572,23 +708,30 @@ abstract class HubSession {
             sendSpeed(c, 0);
             return;
         }
+        if (!isReady()) {
+            return;
+        }
         try {
             resetSetting(c);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
-            LOG.warning(() -> label() + " : arrêt " + c.portName + " refusé : " + rootMessage(e));
+            commandFailed("arrêt " + c.portName, e);
         }
     }
 
+    /** Sends a speed command, unless the hub is no longer ready. Runs on the hub executor. */
     private void sendSpeed(final Component c, final int speed) {
+        if (!isReady()) {
+            return;
+        }
         try {
             applySpeed(c, speed);
             LOG.fine(() -> label() + " port " + c.portName + " : " + speed + " %");
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         } catch (Exception e) {
-            LOG.warning(() -> label() + " : commande port " + c.portName + " refusée : " + rootMessage(e));
+            commandFailed("commande port " + c.portName, e);
         }
     }
 
@@ -648,17 +791,26 @@ abstract class HubSession {
     // =========================================================================
 
     /**
-     * Draws the whole panel.
+     * Collects the lines of the panel; the caller draws them with
+     * {@link PanelWriter#draw()}.
+     *
+     * <p>The layout follows the panel width: the device identifier joins the
+     * status line only when there is room for it, and the description and gauge
+     * columns of the ports shrink, then the description disappears, on narrow
+     * panels. The port list scrolls when the panel is too short for it. In
+     * compact mode the status and a short battery gauge share the first line.
      *
      * @param writer  the panel area
      * @param number  1-based position of the hub (its selection key)
      * @param active  {@code true} if this hub receives the keyboard commands
+     * @param compact {@code true} to use as few lines as possible
      */
-    final void render(final PanelWriter writer, final int number, final boolean active) {
+    final void render(final PanelWriter writer, final int number, final boolean active, final boolean compact) {
         writer.frame(number + " · " + kind.label() + " — " + deviceName, active);
+        final int inner = writer.innerWidth();
 
         final Status current = status;
-        final StringBuilder state = new StringBuilder("État : ").append(current.text);
+        final StringBuilder state = new StringBuilder(current.text);
         if (current == Status.SEARCHING || current == Status.CONNECTING || current == Status.INITIALISING) {
             final long seconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - statusSinceNanos);
             state.append(' ').append(seconds).append(" s");
@@ -666,31 +818,65 @@ abstract class HubSession {
         if (!detail.isEmpty()) {
             state.append(" — ").append(detail);
         }
-        writer.line(state.toString(), current.color);
+        final int percent = batteryPercent();
+        final List<PanelWriter.Segment> header = new ArrayList<>();
+        if (compact) {
+            header.add(new PanelWriter.Segment("Bat. " + batteryPercentText(percent).strip() + "   ", batteryColor(percent)));
+        }
+        header.add(new PanelWriter.Segment(state.toString(), current.color));
+        if (!compact && state.length() + ID_SEPARATOR.length() + deviceId.length() <= inner) {
+            header.add(new PanelWriter.Segment(ID_SEPARATOR + deviceId, PanelWriter.DIM));
+        }
+        writer.segments(header);
         if (current == Status.FAILED) {
             writer.line("r = réessayer   x = retirer ce hub", TextColor.ANSI.YELLOW);
         }
-        writer.line("ID : " + deviceId, PanelWriter.DIM);
-        renderBattery(writer);
-        writer.blank();
+        if (!compact) {
+            final int barWidth = Math.clamp(inner - BATTERY_TEXT_WIDTH, BAR_MIN_WIDTH, BAR_MAX_WIDTH);
+            writer.line("Batterie " + PanelWriter.percentBar(percent, barWidth) + " " + batteryPercentText(percent)
+                    + batteryDetail(), batteryColor(percent));
+        }
 
         if (current != Status.READY && current != Status.INITIALISING) {
             return;
         }
-        writer.line(active ? "Ports  (↑/↓ choisir, ←/→ régler, m vitesse/position, espace stop)" : "Ports",
-                PanelWriter.DIM);
+        writer.startScrolling();
         if (components.isEmpty()) {
-            writer.line("  détection des composants…", PanelWriter.DIM);
+            writer.line("détection des composants…", PanelWriter.DIM);
+            return;
         }
+        final int portWidth = components.stream().mapToInt(c -> c.portName.length()).max().orElse(1) + 1;
+        final int longest = components.stream().mapToInt(c -> c.description.length()).max().orElse(0);
+        final int room = inner - SELECTION_MARK_WIDTH - portWidth - CONTROL_MIN_WIDTH;
+        final int descriptionWidth = room < DESCRIPTION_MIN_WIDTH ? 0 : Math.min(longest + 1, room);
+        final int barWidth = Math.clamp(
+                inner - SELECTION_MARK_WIDTH - portWidth - descriptionWidth - CONTROL_TEXT_WIDTH,
+                BAR_MIN_WIDTH, BAR_MAX_WIDTH);
         final Component selectedOne = active ? selectedComponent() : null;
-        final int barWidth = Math.clamp(writer.innerWidth() - DESCRIPTION_WIDTH - PORT_NAME_WIDTH - 18, 4, 24);
         for (final Component c : components) {
             final boolean selected = c == selectedOne;
-            final String head = (selected ? "> " : "  ") + String.format("%-" + PORT_NAME_WIDTH + "s", c.portName)
-                    + String.format("%-" + DESCRIPTION_WIDTH + "s", PanelWriter.fit(c.description, DESCRIPTION_WIDTH));
-            writer.line(head + " " + control(c, barWidth), componentColor(c, selected));
+            if (selected) {
+                writer.anchor();
+            }
+            final String description = descriptionWidth == 0 ? ""
+                    : String.format("%-" + descriptionWidth + "s", PanelWriter.fit(c.description, descriptionWidth - 1));
+            writer.line((selected ? "> " : "  ") + String.format("%-" + portWidth + "s", c.portName)
+                    + description + control(c, barWidth), componentColor(c, selected));
         }
-        renderExtras(writer);
+    }
+
+    /**
+     * Height the panel needs to show all its lines at a given width.
+     *
+     * @param width  panel width, borders included
+     * @param number  1-based position of the hub
+     * @param compact {@code true} for the compact layout
+     * @return number of rows, borders included
+     */
+    final int neededHeight(final int width, final int number, final boolean compact) {
+        final PanelWriter probe = PanelWriter.measure(width);
+        render(probe, number, false, compact);
+        return probe.neededHeight();
     }
 
     private static String control(final Component c, final int barWidth) {
@@ -720,17 +906,13 @@ abstract class HubSession {
     }
 
     /**
-     * Formats a battery percentage line.
+     * Formats a battery percentage.
      *
-     * @param writer  the panel
      * @param percent battery level, or negative when not yet known
-     * @param suffix  extra text after the percentage (may be empty)
+     * @return e.g. {@code " 80 %"} or {@code "--- %"}
      */
-    protected static void renderBatteryPercent(final PanelWriter writer, final int percent, final String suffix) {
-        final int barWidth = Math.clamp(writer.innerWidth() - 24, 4, 30);
-        final String value = percent < 0 ? "--- %" : String.format("%3d %%", percent);
-        writer.line("Batterie " + PanelWriter.percentBar(percent, barWidth) + " " + value + suffix,
-                batteryColor(percent));
+    private static String batteryPercentText(final int percent) {
+        return percent < 0 ? "--- %" : String.format("%3d %%", percent);
     }
 
     private static TextColor batteryColor(final int percent) {

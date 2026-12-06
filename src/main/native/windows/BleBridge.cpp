@@ -1,7 +1,7 @@
 /**
  * BleBridge.cpp — JNI implementation of the Windows WinRT Bluetooth LE bridge.
  *
- * This file implements all 10 JNI entry points declared in BleBridge.h using
+ * This file implements all 11 JNI entry points declared in BleBridge.h using
  * the Windows Runtime (WinRT) Bluetooth LE API:
  *
  *   - Scanning:
@@ -38,6 +38,7 @@
 #include <winrt/Windows.Storage.Streams.h>
 
 #include <atomic>
+#include <cstdio>
 #include <map>
 #include <mutex>
 #include <string>
@@ -447,6 +448,70 @@ Java_ch_varani_bricks_ble_impl_windows_WindowsJniNativeBridge_nativeWriteWithout
 
     it->second.WriteValueAsync(writer.DetachBuffer(),
             GattWriteOption::WriteWithoutResponse).get();
+}
+
+/**
+ * Throws a ch.varani.bricks.ble.api.BleException in the calling Java thread.
+ * The JNI function must return right after calling this.
+ */
+static void throwBleException(JNIEnv *env, const std::string &message) {
+    fprintf(stderr, "[BLE] %s\n", message.c_str());
+    jclass cls = env->FindClass("ch/varani/bricks/ble/api/BleException");
+    if (cls != nullptr) {
+        env->ThrowNew(cls, message.c_str());
+        env->DeleteLocalRef(cls);
+    }
+}
+
+/**
+ * nativeWriteWithResponse — writes bytes to a GATT characteristic using
+ *     GattWriteOption::WriteWithResponse and waits for the peripheral's
+ *     acknowledgement.
+ *
+ * Corresponds to
+ *     Windows::Devices::Bluetooth::GenericAttributeProfile::
+ *         GattCharacteristic::WriteValueAsync(IBuffer, GattWriteOption).
+ *
+ * Throws BleException when the connection is closed, the characteristic is
+ * unknown, the returned GattCommunicationStatus is not Success, or WinRT
+ * raises an error.
+ */
+JNIEXPORT void JNICALL
+Java_ch_varani_bricks_ble_impl_windows_WindowsJniNativeBridge_nativeWriteWithResponse(
+        JNIEnv *env, jobject /*self*/, jlong connectionPtr,
+        jstring serviceUuid, jstring characteristicUuid, jbyteArray data) {
+
+    auto *conn = reinterpret_cast<BleConnectionContext *>(connectionPtr);
+    if (conn == nullptr) {
+        throwBleException(env, "writeWithResponse: connection is closed");
+        return;
+    }
+
+    const std::string key = charKey(env, serviceUuid, characteristicUuid);
+    auto it = conn->characteristics.find(key);
+    if (it == conn->characteristics.end()) {
+        throwBleException(env, "writeWithResponse: characteristic not found");
+        return;
+    }
+
+    const jsize len = env->GetArrayLength(data);
+    jbyte *bytes = env->GetByteArrayElements(data, nullptr);
+
+    auto writer = DataWriter();
+    writer.WriteBytes({reinterpret_cast<uint8_t *>(bytes),
+                       static_cast<uint32_t>(len)});
+    env->ReleaseByteArrayElements(data, bytes, JNI_ABORT);
+
+    try {
+        const GattCommunicationStatus status = it->second.WriteValueAsync(
+                writer.DetachBuffer(), GattWriteOption::WriteWithResponse).get();
+        if (status != GattCommunicationStatus::Success) {
+            throwBleException(env, "writeWithResponse failed: GattCommunicationStatus "
+                    + std::to_string(static_cast<int32_t>(status)));
+        }
+    } catch (const winrt::hresult_error &e) {
+        throwBleException(env, "writeWithResponse failed: " + winrt::to_string(e.message()));
+    }
 }
 
 /**

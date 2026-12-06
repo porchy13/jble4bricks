@@ -69,6 +69,22 @@ public final class ConnectionDsl implements AutoCloseable {
     }
 
     /**
+     * Writes a byte array to a GATT characteristic and waits for the
+     * peripheral to acknowledge it (Write With Response).
+     *
+     * @param serviceUuid        GATT service UUID
+     * @param characteristicUuid GATT characteristic UUID
+     * @param data               bytes to write; must not be empty
+     * @return a future that completes once the peripheral has acknowledged the write
+     */
+    public @NonNull CompletableFuture<Void> writeWithResponse(
+            @NonNull String serviceUuid,
+            @NonNull String characteristicUuid,
+            byte[] data) {
+        return connection.writeWithResponse(serviceUuid, characteristicUuid, data);
+    }
+
+    /**
      * Subscribes to notifications from a GATT characteristic.
      *
      * @param serviceUuid        GATT service UUID
