@@ -147,8 +147,15 @@ public final class HardwareTestConfig {
     /**
      * Platform identifier of the SBrick device under test.
      * Leave as {@code null} to skip connection tests and only verify scanning.
+     *
+     * <p>Known devices:
+     * <ul>
+     *   <li>Linux: {@code "/org/bluez/hci0/dev_00_07_80_D0_49_A1"} (name: 'SBrick')</li>
+     * </ul>
      */
-    public static final String SBRICK_DEVICE_ID = null;
+    public static final String SBRICK_DEVICE_ID = IS_LINUX
+            ? "/org/bluez/hci0/dev_00_07_80_D0_49_A1"
+            : null;
 
     // ─────────────────────────────────────────────────────────────────────────
     // Circuit Cubes

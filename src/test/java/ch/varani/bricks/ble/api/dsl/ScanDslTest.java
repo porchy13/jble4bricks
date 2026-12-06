@@ -47,12 +47,59 @@ class ScanDslTest {
     }
 
     @Test
-    void forSBricks_setsSBrickServiceUuid() {
+    void forSBricks_afterServiceFilter_clearsServiceUuid() {
         final BleScanner scanner = mock(BleScanner.class);
-        final ScanDsl dsl = new ScanDsl(scanner).forSBricks();
+        final ScanDsl dsl = new ScanDsl(scanner)
+                .forService(SBrickProtocolConstants.REMOTE_CONTROL_SERVICE_UUID)
+                .forSBricks();
 
-        assertEquals(SBrickProtocolConstants.REMOTE_CONTROL_SERVICE_UUID,
-                dsl.serviceUuidFilter());
+        assertNull(dsl.serviceUuidFilter());
+    }
+
+    @Test
+    void forSBricks_vengitManufacturerData_isAccepted() {
+        final BleDevice device = mock(BleDevice.class);
+        when(device.manufacturerData()).thenReturn(new byte[]{
+            (byte) (SBrickProtocolConstants.MANUFACTURER_ID & 0xFF),
+            (byte) (SBrickProtocolConstants.MANUFACTURER_ID >> 8),
+            0x06, 0x00, 0x00, 0x05});
+
+        final ScanDsl dsl = new ScanDsl(mock(BleScanner.class)).forSBricks();
+
+        assertTrue(dsl.deviceFilter().test(device));
+    }
+
+    @Test
+    void forSBricks_otherManufacturerLsb_isRejected() {
+        final BleDevice device = mock(BleDevice.class);
+        when(device.manufacturerData()).thenReturn(new byte[]{
+            (byte) 0x97, (byte) (SBrickProtocolConstants.MANUFACTURER_ID >> 8)});
+
+        final ScanDsl dsl = new ScanDsl(mock(BleScanner.class)).forSBricks();
+
+        org.junit.jupiter.api.Assertions.assertFalse(dsl.deviceFilter().test(device));
+    }
+
+    @Test
+    void forSBricks_otherManufacturerMsb_isRejected() {
+        final BleDevice device = mock(BleDevice.class);
+        when(device.manufacturerData()).thenReturn(new byte[]{
+            (byte) (SBrickProtocolConstants.MANUFACTURER_ID & 0xFF), 0x03});
+
+        final ScanDsl dsl = new ScanDsl(mock(BleScanner.class)).forSBricks();
+
+        org.junit.jupiter.api.Assertions.assertFalse(dsl.deviceFilter().test(device));
+    }
+
+    @Test
+    void forSBricks_tooShortManufacturerData_isRejected() {
+        final BleDevice device = mock(BleDevice.class);
+        when(device.manufacturerData()).thenReturn(new byte[]{
+            (byte) (SBrickProtocolConstants.MANUFACTURER_ID & 0xFF)});
+
+        final ScanDsl dsl = new ScanDsl(mock(BleScanner.class)).forSBricks();
+
+        org.junit.jupiter.api.Assertions.assertFalse(dsl.deviceFilter().test(device));
     }
 
     @Test
@@ -187,6 +234,9 @@ class ScanDslTest {
         final BleDevice device1 = mock(BleDevice.class);
         final BleDevice device2 = mock(BleDevice.class);
         final BleDevice device3 = mock(BleDevice.class);
+        when(device1.id()).thenReturn("dev-1");
+        when(device2.id()).thenReturn("dev-2");
+        when(device3.id()).thenReturn("dev-3");
 
         when(scanner.startScan(isNull(), any(ScanCallback.class)))
                 .thenAnswer(inv -> {
@@ -201,6 +251,31 @@ class ScanDslTest {
         final List<BleDevice> result = new ScanDsl(scanner).collect(2);
 
         assertEquals(2, result.size());
+    }
+
+    @Test
+    void collect_sameDeviceReportedTwice_collectsItOnce() throws BleException {
+        final BleScanner scanner = mock(BleScanner.class);
+        final BleDevice first = mock(BleDevice.class);
+        final BleDevice again = mock(BleDevice.class);
+        final BleDevice other = mock(BleDevice.class);
+        when(first.id()).thenReturn("dev-1");
+        when(again.id()).thenReturn("dev-1");
+        when(other.id()).thenReturn("dev-2");
+
+        when(scanner.startScan(isNull(), any(ScanCallback.class)))
+                .thenAnswer(inv -> {
+                    final ScanCallback cb = inv.getArgument(1);
+                    cb.onDeviceFound(first);
+                    cb.onDeviceFound(again);
+                    cb.onDeviceFound(other);
+                    return CompletableFuture.completedFuture(null);
+                });
+        when(scanner.stopScan()).thenReturn(CompletableFuture.completedFuture(null));
+
+        final List<BleDevice> result = new ScanDsl(scanner).collect(2);
+
+        assertEquals(List.of(first, other), result);
     }
 
     /**

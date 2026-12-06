@@ -3,6 +3,7 @@ package ch.varani.bricks.ble.hardware.dashboard;
 import ch.varani.bricks.ble.api.BleDevice;
 import ch.varani.bricks.ble.device.circuitcubes.CircuitCubesProtocolConstants;
 import ch.varani.bricks.ble.device.lego.LegoProtocolConstants;
+import ch.varani.bricks.ble.device.sbrick.SBrickProtocolConstants;
 import ch.varani.bricks.ble.hardware.HardwareTestConfig;
 
 /**
@@ -69,6 +70,22 @@ enum HubKind {
         @Override
         HubSession createSession(final String id, final String name, final DashboardContext context) {
             return new CircuitCubesSession(id, name, context);
+        }
+    },
+
+    /** SBrick / SBrick Plus, recognised by the Vengit Limited manufacturer ID (0x0198). */
+    SBRICK("SBrick", HardwareTestConfig.SBRICK_DEVICE_ID) {
+        @Override
+        boolean matches(final BleDevice device) {
+            final byte[] data = device.manufacturerData();
+            return data != null && data.length >= 2
+                    && ((data[0] & 0xFF) | (data[1] & 0xFF) << Byte.SIZE)
+                            == SBrickProtocolConstants.MANUFACTURER_ID;
+        }
+
+        @Override
+        HubSession createSession(final String id, final String name, final DashboardContext context) {
+            return new SBrickSession(id, name, context);
         }
     };
 

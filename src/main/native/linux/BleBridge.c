@@ -964,6 +964,35 @@ static gboolean do_start_scan(gpointer user_data) {
             ctx,
             NULL);
 
+    /*
+     * Restrict discovery to LE and ask BlueZ to report every advertisement
+     * (DuplicateData).  Without this filter BlueZ runs an interleaved
+     * BR/EDR + LE discovery with duplicate filtering, and a device whose
+     * manufacturer data travels in the scan response (e.g. the SBrick) is
+     * announced by InterfacesAdded without ManufacturerData and then never
+     * updated for the rest of the scan.
+     *
+     * D-Bus method: org.bluez.Adapter1.SetDiscoveryFilter(a{sv})
+     * A failure is not fatal: discovery still works, only less reliably.
+     */
+    GError *filter_err = NULL;
+    GVariantBuilder filter;
+    g_variant_builder_init(&filter, G_VARIANT_TYPE("a{sv}"));
+    g_variant_builder_add(&filter, "{sv}", "Transport",
+            g_variant_new_string("le"));
+    g_variant_builder_add(&filter, "{sv}", "DuplicateData",
+            g_variant_new_boolean(TRUE));
+    g_dbus_connection_call_sync(
+            ctx->bus, BLUEZ_BUS_NAME, BLUEZ_ADAPTER_PATH,
+            BLUEZ_ADAPTER_IFACE, "SetDiscoveryFilter",
+            g_variant_new("(a{sv})", &filter), NULL,
+            G_DBUS_CALL_FLAGS_NONE, -1, NULL, &filter_err);
+    if (filter_err != NULL) {
+        fprintf(stderr, "[BLE] SetDiscoveryFilter failed: %s\n",
+                filter_err->message);
+        g_error_free(filter_err);
+    }
+
     GError *err = NULL;
     g_dbus_connection_call_sync(
             ctx->bus, BLUEZ_BUS_NAME, BLUEZ_ADAPTER_PATH,
