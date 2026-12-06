@@ -50,6 +50,16 @@ class ConnectionDslTest {
     }
 
     @Test
+    void writeWithResponse_delegatesToConnection() {
+        when(connection.writeWithResponse(any(), any(), any()))
+                .thenReturn(CompletableFuture.completedFuture(null));
+
+        dsl.writeWithResponse("svc", "char", new byte[]{0x01});
+
+        verify(connection).writeWithResponse("svc", "char", new byte[]{0x01});
+    }
+
+    @Test
     @SuppressWarnings("unchecked")
     void notifications_delegatesToConnection() {
         final Publisher<byte[]> publisher = mock(Publisher.class);

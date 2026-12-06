@@ -33,7 +33,7 @@ class LegoDslTest {
     @SuppressWarnings("unchecked")
     void setUp() {
         connection = mock(BleConnection.class);
-        when(connection.writeWithoutResponse(any(), any(), any()))
+        when(connection.writeWithResponse(any(), any(), any()))
                 .thenReturn(CompletableFuture.completedFuture(null));
         when(connection.notifications(any(), any())).thenReturn(mock(Publisher.class));
         dsl = new LegoDsl(connection);
@@ -844,7 +844,7 @@ class LegoDslTest {
         dsl.writeRaw(payload);
 
         final ArgumentCaptor<byte[]> captor = ArgumentCaptor.forClass(byte[].class);
-        verify(connection).writeWithoutResponse(
+        verify(connection).writeWithResponse(
                 eq(LegoProtocolConstants.HUB_SERVICE_UUID),
                 eq(LegoProtocolConstants.HUB_CHARACTERISTIC_UUID),
                 captor.capture());
@@ -863,7 +863,7 @@ class LegoDslTest {
         final String customNotify = "00001526-1212-efde-1523-785feabcd123";
 
         final BleConnection conn2 = mock(BleConnection.class);
-        when(conn2.writeWithoutResponse(any(), any(), any()))
+        when(conn2.writeWithResponse(any(), any(), any()))
                 .thenReturn(CompletableFuture.completedFuture(null));
         when(conn2.notifications(any(), any())).thenReturn(mock(Publisher.class));
 
@@ -872,7 +872,7 @@ class LegoDslTest {
         wedo2Dsl.writeRaw(payload);
 
         final ArgumentCaptor<byte[]> captor = ArgumentCaptor.forClass(byte[].class);
-        verify(conn2).writeWithoutResponse(
+        verify(conn2).writeWithResponse(
                 eq(customSvc),
                 eq(customWrite),
                 captor.capture());
@@ -888,7 +888,7 @@ class LegoDslTest {
 
         final BleConnection conn2 = mock(BleConnection.class);
         final Publisher<byte[]> publisher = mock(Publisher.class);
-        when(conn2.writeWithoutResponse(any(), any(), any()))
+        when(conn2.writeWithResponse(any(), any(), any()))
                 .thenReturn(CompletableFuture.completedFuture(null));
         when(conn2.notifications(customSvc, customNotify)).thenReturn(publisher);
 
@@ -903,7 +903,7 @@ class LegoDslTest {
 
     private void verifyWrite(byte[] expected) {
         final ArgumentCaptor<byte[]> captor = ArgumentCaptor.forClass(byte[].class);
-        verify(connection).writeWithoutResponse(
+        verify(connection).writeWithResponse(
                 eq(LegoProtocolConstants.HUB_SERVICE_UUID),
                 eq(LegoProtocolConstants.HUB_CHARACTERISTIC_UUID),
                 captor.capture());

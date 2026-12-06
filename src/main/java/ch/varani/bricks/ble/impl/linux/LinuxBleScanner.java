@@ -309,6 +309,24 @@ public final class LinuxBleScanner implements BleScanner, LinuxBleNativeCallback
     }
 
     /**
+     * Writes bytes to a GATT characteristic with an ATT Write Request and
+     * waits for the peripheral's acknowledgement.
+     *
+     * @param connectionPtr      pointer to the native {@code BleConnectionContext}
+     * @param serviceUuid        GATT service UUID string
+     * @param characteristicUuid GATT characteristic UUID string
+     * @param data               bytes to write
+     * @throws BleException if the native write fails
+     */
+    void writeWithResponseNative(
+            final long connectionPtr,
+            final @NonNull String serviceUuid,
+            final @NonNull String characteristicUuid,
+            final byte[] data) throws BleException {
+        bridge.writeWithResponse(connectionPtr, serviceUuid, characteristicUuid, data);
+    }
+
+    /**
      * Reads the current value of a GATT characteristic.
      *
      * @param connectionPtr      pointer to the native {@code BleConnectionContext}

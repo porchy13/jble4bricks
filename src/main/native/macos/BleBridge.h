@@ -104,6 +104,23 @@ Java_ch_varani_bricks_ble_impl_macos_JniNativeBridge_nativeWriteWithoutResponse(
         jstring serviceUuid, jstring characteristicUuid, jbyteArray data);
 
 /**
+ * nativeWriteWithResponse — writes bytes to a GATT characteristic with
+ * CBCharacteristicWriteWithResponse and waits for the peripheral's
+ * acknowledgement (peripheral:didWriteValueForCharacteristic:error:).
+ *
+ * Maps to: JniNativeBridge.nativeWriteWithResponse(
+ *              long connectionPtr, String serviceUuid, String characteristicUuid,
+ *              byte[] data)
+ *
+ * Throws BleException on an unknown characteristic, a peripheral error or a
+ * timeout.
+ */
+JNIEXPORT void JNICALL
+Java_ch_varani_bricks_ble_impl_macos_JniNativeBridge_nativeWriteWithResponse(
+        JNIEnv *env, jobject self, jlong connectionPtr,
+        jstring serviceUuid, jstring characteristicUuid, jbyteArray data);
+
+/**
  * nativeReadCharacteristic — reads the current value of a GATT characteristic.
  *
  * Maps to: JniNativeBridge.nativeReadCharacteristic(

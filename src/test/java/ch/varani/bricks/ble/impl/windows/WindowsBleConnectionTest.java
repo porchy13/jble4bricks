@@ -8,13 +8,18 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow.Publisher;
 import java.util.concurrent.Flow.Subscriber;
 import java.util.concurrent.Flow.Subscription;
@@ -111,6 +116,40 @@ class WindowsBleConnectionTest {
     }
 
     /* ─────────────────────────────────────────────────────────────────────────
+       writeWithResponse
+       ───────────────────────────────────────────────────────────────────────── */
+
+    @Test
+    void writeWithResponse_delegatesToScanner() throws Exception {
+        final byte[] data = {0x05, 0x00, 0x01, 0x06, 0x05};
+        connection.writeWithResponse(SVC, CHR, data).get();
+
+        verify(bridge).writeWithResponse(CONN_PTR, SVC, CHR, data);
+    }
+
+    @Test
+    void writeWithResponse_peripheralRejectsWrite_failsWithBleException() throws Exception {
+        final byte[] data = {0x01};
+        final BleException rejected = new BleException("write rejected");
+        doThrow(rejected).when(bridge).writeWithResponse(CONN_PTR, SVC, CHR, data);
+
+        final CompletableFuture<Void> future = connection.writeWithResponse(SVC, CHR, data);
+
+        final ExecutionException error = assertThrows(ExecutionException.class, future::get);
+        assertSame(rejected, error.getCause());
+    }
+
+    @Test
+    void writeWithResponse_afterDisconnect_throwsIllegalStateException() throws Exception {
+        connection.disconnect().get();
+
+        assertThrows(
+            IllegalStateException.class,
+            () -> connection.writeWithResponse(SVC, CHR, new byte[0])
+        );
+    }
+
+    /* ─────────────────────────────────────────────────────────────────────────
        read
        ───────────────────────────────────────────────────────────────────────── */
 
@@ -136,9 +175,46 @@ class WindowsBleConnectionTest {
        ───────────────────────────────────────────────────────────────────────── */
 
     @Test
-    void notifications_firstCall_enablesNotifyOnBridge() {
+    void notifications_withoutSubscriber_doesNotEnableNotify() {
         connection.notifications(SVC, CHR);
+        verify(bridge, never()).setNotify(anyLong(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void notifications_firstSubscribe_enablesNotifyOnBridge() {
+        subscribeIgnoringItems(connection.notifications(SVC, CHR));
         verify(bridge).setNotify(CONN_PTR, SVC, CHR, true);
+    }
+
+    @Test
+    void notifications_notificationRightAfterEnable_isDeliveredToFirstSubscriber() {
+        final byte[] burst = {0x01, 0x01, 0x00, 0x22};
+        org.mockito.Mockito.doAnswer(invocation -> {
+            connection.onNotification(SVC, CHR, burst);
+            return null;
+        }).when(bridge).setNotify(CONN_PTR, SVC, CHR, true);
+        final List<byte[]> received = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+        connection.notifications(SVC, CHR).subscribe(new Subscriber<byte[]>() {
+            @Override
+            public void onSubscribe(final Subscription s) {
+                s.request(Long.MAX_VALUE);
+            }
+
+            @Override
+            public void onNext(final byte[] item) {
+                received.add(item);
+            }
+
+            @Override
+            public void onError(final Throwable t) { /* not expected */ }
+
+            @Override
+            public void onComplete() { /* not expected */ }
+        });
+
+        await().atMost(Duration.ofSeconds(2)).until(() -> !received.isEmpty());
+        assertArrayEquals(burst, received.get(0));
     }
 
     @Test
@@ -212,8 +288,16 @@ class WindowsBleConnectionTest {
     }
 
     @Test
-    void disconnect_whenNotifyEnabled_disablesNotifyBeforeDisconnect() throws Exception {
+    void disconnect_whenNotifyNeverSubscribed_doesNotDisableNotify() throws Exception {
         connection.notifications(SVC, CHR);
+        connection.disconnect().get();
+
+        verify(bridge, never()).setNotify(anyLong(), any(), any(), anyBoolean());
+    }
+
+    @Test
+    void disconnect_whenNotifyEnabled_disablesNotifyBeforeDisconnect() throws Exception {
+        subscribeIgnoringItems(connection.notifications(SVC, CHR));
         connection.disconnect().get();
 
         verify(bridge).setNotify(CONN_PTR, SVC, CHR, false);
@@ -235,7 +319,7 @@ class WindowsBleConnectionTest {
 
     @Test
     void disconnect_whenNotifyDisableFails_logsAndContinues() throws Exception {
-        connection.notifications(SVC, CHR);
+        subscribeIgnoringItems(connection.notifications(SVC, CHR));
         doThrow(new RuntimeException("hw error"))
                 .when(bridge).setNotify(CONN_PTR, SVC, CHR, false);
 
@@ -321,10 +405,31 @@ class WindowsBleConnectionTest {
                     .thenReturn(new byte[]{0x01});
 
             connection.writeWithoutResponse(SVC, CHR, new byte[]{0x42}).get();
+            connection.writeWithResponse(SVC, CHR, new byte[]{0x43}).get();
             connection.notifications(SVC, CHR);
             connection.read(SVC, CHR).get();
         } finally {
             logger.setLevel(savedLevel);
         }
+    }
+
+    /**
+     * Subscribes a subscriber that ignores every item, which enables the
+     * notifications on the native side.
+     */
+    private static void subscribeIgnoringItems(final Publisher<byte[]> publisher) {
+        publisher.subscribe(new Subscriber<byte[]>() {
+            @Override
+            public void onSubscribe(final Subscription s) { /* no demand */ }
+
+            @Override
+            public void onNext(final byte[] item) { /* ignored */ }
+
+            @Override
+            public void onError(final Throwable t) { /* ignored */ }
+
+            @Override
+            public void onComplete() { /* ignored */ }
+        });
     }
 }

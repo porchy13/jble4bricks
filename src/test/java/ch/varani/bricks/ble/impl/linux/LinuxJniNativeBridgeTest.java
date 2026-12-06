@@ -74,6 +74,9 @@ class LinuxJniNativeBridgeTest {
             /* writeWithoutResponse */
             bridge.writeWithoutResponse(connPtr, "svc", "chr", new byte[]{0x03});
 
+            /* writeWithResponse */
+            bridge.writeWithResponse(connPtr, "svc", "chr", new byte[]{0x04});
+
             /* hasCharacteristic */
             assertFalse(bridge.hasCharacteristic(connPtr, "svc", "chr"));
 
@@ -96,6 +99,7 @@ class LinuxJniNativeBridgeTest {
             verify(bridge).connect(ctxPtr, "uuid-device");
             verify(bridge).disconnect(ctxPtr, connPtr);
             verify(bridge).writeWithoutResponse(connPtr, "svc", "chr", new byte[]{0x03});
+            verify(bridge).writeWithResponse(connPtr, "svc", "chr", new byte[]{0x04});
             verify(bridge).hasCharacteristic(connPtr, "svc", "chr");
             verify(bridge).readCharacteristic(connPtr, "svc", "chr");
             verify(bridge).setNotify(connPtr, "svc", "chr", true);

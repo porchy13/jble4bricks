@@ -1073,12 +1073,12 @@ static gboolean do_disconnect(gpointer user_data) {
     return G_SOURCE_REMOVE;
 }
 
-/* — WriteWithoutResponse ————————————————————————————————————————————————— */
+/* — WriteValue (with or without response) ——————————————————————————————— */
 
 typedef struct WriteData {
     BleConnectionContext *conn;
     gchar                *charPath;              /* heap copy; freed here */
-    gboolean              supportsWriteCommand;  /* from CharEntry at call site */
+    const gchar          *writeType;             /* "command" or "request" */
     GVariant             *payload;               /* floating → consumed by call */
     gchar                *error;                 /* BlueZ error message, or NULL */
 } WriteData;
@@ -1092,17 +1092,12 @@ static gboolean do_write(gpointer user_data) {
      *
      * The "type" option controls the ATT-layer write PDU:
      *   "command"  — ATT Write Command (opcode 0x52, write-without-response)
-     *   "request"  — ATT Write Request (opcode 0x12, confirmed write)
+     *   "request"  — ATT Write Request (opcode 0x12, confirmed write); the
+     *                call returns once the peripheral has acknowledged it
      *
-     * We select "command" only when the characteristic was discovered with
-     * the "write-without-response" flag (i.e. supportsWriteCommand == TRUE),
-     * mirroring CoreBluetooth's automatic behaviour on macOS.  Characteristics
-     * that only expose "write" (confirmed write) must use "request"; sending
-     * a Write Command to such a characteristic produces a silent error on many
-     * hubs (WeDo 2.0, City Hub) because the ATT MTU is negotiated for
-     * confirmed writes and the hub simply discards the unconfirmed PDU.
+     * The type is chosen by the JNI entry point (see write_characteristic).
      */
-    const gchar *write_type = d->supportsWriteCommand ? "command" : "request";
+    const gchar *write_type = d->writeType;
 
     GVariantBuilder opts_builder;
     g_variant_builder_init(&opts_builder, G_VARIANT_TYPE("a{sv}"));
@@ -1435,15 +1430,25 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeHasCharacteristi
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
-   JNI — nativeWriteWithoutResponse
+   JNI — nativeWriteWithoutResponse / nativeWriteWithResponse
    ────────────────────────────────────────────────────────────────────────── */
 
-JNIEXPORT void JNICALL
-Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithoutResponse(
-        JNIEnv *env, jobject obj, jlong connectionPtr,
-        jstring serviceUuid, jstring characteristicUuid, jbyteArray data) {
-    (void) obj;
-
+/**
+ * Writes data to a characteristic with org.bluez.GattCharacteristic1.WriteValue
+ * and throws a BleException in the calling Java thread on failure.
+ *
+ * withResponse == TRUE always sends an ATT Write Request ("request"), which
+ * WriteValue only returns from once the peripheral has acknowledged it.
+ *
+ * withResponse == FALSE sends an ATT Write Command ("command") when the
+ * characteristic was discovered with the "write-without-response" flag, and a
+ * Write Request otherwise: sending a Write Command to a characteristic that
+ * only exposes "write" produces a silent error on many hubs, which simply
+ * discard the unconfirmed PDU.
+ */
+static void write_characteristic(JNIEnv *env, jlong connectionPtr,
+        jstring serviceUuid, jstring characteristicUuid, jbyteArray data,
+        gboolean withResponse) {
     BleConnectionContext *conn = (BleConnectionContext *) (intptr_t) connectionPtr;
     if (conn == NULL || data == NULL) {
         throw_ble_exception(env, conn == NULL ? "WriteValue: connection is closed"
@@ -1478,7 +1483,8 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithoutResp
             bytes, (gsize) len, sizeof(guint8));
     (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
 
-    WriteData wd = { conn, g_strdup(entry->dbuspath), entry->supportsWriteCommand, payload, NULL };
+    const gchar *write_type = (!withResponse && entry->supportsWriteCommand) ? "command" : "request";
+    WriteData wd = { conn, g_strdup(entry->dbuspath), write_type, payload, NULL };
     InvokeEnv inv;
     invoke_env_init(&inv, &wd);
     g_main_context_invoke_full(conn->ctx->mainCtx, G_PRIORITY_DEFAULT,
@@ -1489,6 +1495,22 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithoutResp
         throw_ble_exception(env, wd.error);
         g_free(wd.error);
     }
+}
+
+JNIEXPORT void JNICALL
+Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithoutResponse(
+        JNIEnv *env, jobject obj, jlong connectionPtr,
+        jstring serviceUuid, jstring characteristicUuid, jbyteArray data) {
+    (void) obj;
+    write_characteristic(env, connectionPtr, serviceUuid, characteristicUuid, data, FALSE);
+}
+
+JNIEXPORT void JNICALL
+Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithResponse(
+        JNIEnv *env, jobject obj, jlong connectionPtr,
+        jstring serviceUuid, jstring characteristicUuid, jbyteArray data) {
+    (void) obj;
+    write_characteristic(env, connectionPtr, serviceUuid, characteristicUuid, data, TRUE);
 }
 
 /* ──────────────────────────────────────────────────────────────────────────

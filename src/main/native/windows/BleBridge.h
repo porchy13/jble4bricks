@@ -112,6 +112,21 @@ Java_ch_varani_bricks_ble_impl_windows_WindowsJniNativeBridge_nativeWriteWithout
         jstring serviceUuid, jstring characteristicUuid, jbyteArray data);
 
 /**
+ * nativeWriteWithResponse — writes bytes to a GATT characteristic using
+ * GattWriteOption::WriteWithResponse and waits for the acknowledgement.
+ *
+ * Maps to: WindowsJniNativeBridge.nativeWriteWithResponse(
+ *              long, String, String, byte[])
+ *
+ * Throws BleException on a closed connection, an unknown characteristic or a
+ * failed write.
+ */
+JNIEXPORT void JNICALL
+Java_ch_varani_bricks_ble_impl_windows_WindowsJniNativeBridge_nativeWriteWithResponse(
+        JNIEnv *env, jobject self, jlong connectionPtr,
+        jstring serviceUuid, jstring characteristicUuid, jbyteArray data);
+
+/**
  * nativeReadCharacteristic — reads the current value of a GATT
  * characteristic via GattCharacteristic::ReadValueAsync().
  *

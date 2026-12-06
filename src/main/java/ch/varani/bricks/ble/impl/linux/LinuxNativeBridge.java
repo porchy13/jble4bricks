@@ -151,6 +151,30 @@ interface LinuxNativeBridge {
             byte[] data) throws BleException;
 
     /**
+     * Writes bytes to a GATT characteristic via
+     * {@code org.bluez.GattCharacteristic1.WriteValue} with the
+     * {@code request} type (ATT Write Request), which returns
+     * once the peripheral has acknowledged the write.
+     *
+     * <p>Corresponds to
+     * {@code Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithResponse}
+     * in {@code BleBridge.c}.
+     *
+     * @param connectionPtr      opaque pointer to the {@code BleConnectionContext}
+     * @param serviceUuid        GATT service UUID string
+     * @param characteristicUuid GATT characteristic UUID string
+     * @param data               bytes to write
+     * @throws BleException if the characteristic is unknown, the connection is
+     *                      closed, or BlueZ rejects the write (the message
+     *                      carries the D-Bus error)
+     */
+    void writeWithResponse(
+            long connectionPtr,
+            @NonNull String serviceUuid,
+            @NonNull String characteristicUuid,
+            byte[] data) throws BleException;
+
+    /**
      * Reads the current value of a GATT characteristic via
      * {@code org.bluez.GattCharacteristic1.ReadValue}.
      *

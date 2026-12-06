@@ -158,6 +158,25 @@ final class LinuxJniNativeBridge implements LinuxNativeBridge {
      * {@inheritDoc}
      *
      * <p>Delegates to
+     * {@code Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithResponse}
+     * in {@code BleBridge.c}, which calls
+     * {@code org.bluez.GattCharacteristic1.WriteValue} with the
+     * {@code request} type (ATT Write Request), which returns
+     * once the peripheral has acknowledged the write.
+     */
+    @Override
+    public void writeWithResponse(
+            final long connectionPtr,
+            final @NonNull String serviceUuid,
+            final @NonNull String characteristicUuid,
+            final byte[] data) throws BleException {
+        nativeWriteWithResponse(connectionPtr, serviceUuid, characteristicUuid, data);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Delegates to
      * {@code Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeReadCharacteristic}
      * in {@code BleBridge.c}, which calls
      * {@code org.bluez.GattCharacteristic1.ReadValue} over D-Bus.
@@ -314,6 +333,24 @@ final class LinuxJniNativeBridge implements LinuxNativeBridge {
      * @throws BleException thrown by the native code when the write fails
      */
     private native void nativeWriteWithoutResponse(
+            long connectionPtr, String serviceUuid, String characteristicUuid, byte[] data)
+            throws BleException;
+
+    /**
+     * Writes bytes to a GATT characteristic with response via
+     * {@code org.bluez.GattCharacteristic1.WriteValue}.
+     *
+     * <p>Native function:
+     * {@code Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithResponse}
+     * in {@code BleBridge.c}.
+     *
+     * @param connectionPtr      opaque pointer to the {@code BleConnectionContext}
+     * @param serviceUuid        GATT service UUID
+     * @param characteristicUuid GATT characteristic UUID
+     * @param data               bytes to write
+     * @throws BleException thrown by the native code when the write fails
+     */
+    private native void nativeWriteWithResponse(
             long connectionPtr, String serviceUuid, String characteristicUuid, byte[] data)
             throws BleException;
 

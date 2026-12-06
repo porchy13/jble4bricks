@@ -3,6 +3,7 @@ package ch.varani.bricks.ble.impl.macos;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Flow.Publisher;
 import java.util.concurrent.Flow.Subscriber;
@@ -16,6 +17,7 @@ import org.jspecify.annotations.NonNull;
 import ch.varani.bricks.ble.api.BleConnection;
 import ch.varani.bricks.ble.api.BleDevice;
 import ch.varani.bricks.ble.api.BleException;
+import ch.varani.bricks.ble.util.NotificationPublisher;
 
 /**
  * macOS implementation of {@link BleConnection} backed by CoreBluetooth via JNI.
@@ -107,7 +109,7 @@ final class MacOsBleConnection implements BleConnection {
      * Per-characteristic notification publishers.  Created lazily on the first
      * call to {@link #notifications(String, String)}.
      */
-    private final Map<CharacteristicKey, SubmissionPublisher<byte[]>> notificationPublishers =
+    private final Map<CharacteristicKey, NotificationPublisher> notificationPublishers =
             new ConcurrentHashMap<>();
 
     /**
@@ -219,11 +221,46 @@ final class MacOsBleConnection implements BleConnection {
     /**
      * {@inheritDoc}
      *
-     * <p>Returns a {@link SubmissionPublisher}-backed {@link Publisher} for the
+     * <p>Delegates to
+     * {@link MacOsBleScanner#writeWithResponseNative(long, String, String, byte[])}
+     * which calls {@code CBPeripheral writeValue:forCharacteristic:type:} with
+     * {@code CBCharacteristicWriteWithResponse}.
+     */
+    @Override
+    public @NonNull CompletableFuture<Void> writeWithResponse(
+            final @NonNull String serviceUuid,
+            final @NonNull String characteristicUuid,
+            final byte[] data) {
+
+        checkOpen();
+        LOG.fine(() -> {
+            final StringBuilder hex = new StringBuilder(data.length * 3);
+            for (final byte b : data) {
+                hex.append(String.format("%02X ", b & BYTE_MASK));
+            }
+            return "Write: chr=" + characteristicUuid + " svc=" + serviceUuid
+                    + " len=" + data.length + " bytes ["
+                    + hex.toString().stripTrailing() + "]";
+        });
+        return CompletableFuture.runAsync(() -> {
+            try {
+                scanner.writeWithResponseNative(connectionPtr, serviceUuid,
+                        characteristicUuid, data);
+            } catch (BleException e) {
+                throw new CompletionException(e);
+            }
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Returns a {@link NotificationPublisher} for the
      * given characteristic.  The same publisher is returned on repeated calls
-     * for the same {@code (serviceUuid, characteristicUuid)} pair.  If
-     * notifications have not yet been enabled on the native side they are
-     * enabled here.
+     * for the same {@code (serviceUuid, characteristicUuid)} pair.
+     * Notifications are enabled on the native side when the publisher
+     * receives its first subscriber, so that no notification sent by the
+     * peripheral right after enabling is lost (see {@link NotificationPublisher}).
      */
     @Override
     public @NonNull Publisher<byte[]> notifications(
@@ -233,11 +270,10 @@ final class MacOsBleConnection implements BleConnection {
         checkOpen();
         final CharacteristicKey key = new CharacteristicKey(serviceUuid, characteristicUuid);
         return notificationPublishers.computeIfAbsent(key, k -> {
-            LOG.fine(() -> "Enabling notifications: chr=" + characteristicUuid
+            LOG.fine(() -> "Notification publisher created (enabled on first subscribe): chr=" + characteristicUuid
                     + " svc=" + serviceUuid);
-            final SubmissionPublisher<byte[]> pub = new SubmissionPublisher<>();
-            scanner.setNotifyNative(connectionPtr, serviceUuid, characteristicUuid, true);
-            return pub;
+            return new NotificationPublisher(() ->
+                    scanner.setNotifyNative(connectionPtr, serviceUuid, characteristicUuid, true));
         });
     }
 
@@ -382,13 +418,13 @@ final class MacOsBleConnection implements BleConnection {
         final String expandedChr = expandUuid(characteristicUuid.toUpperCase(Locale.ROOT));
 
         final CharacteristicKey key = new CharacteristicKey(expandedSvc, expandedChr);
-        SubmissionPublisher<byte[]> pub = notificationPublishers.get(key);
+        NotificationPublisher pub = notificationPublishers.get(key);
 
         if (pub == null) {
             /* Cross-service fallback: match on characteristic UUID alone. */
             LOG.fine(() -> "onNotification: exact key miss for svc=" + serviceUuid
                     + " chr=" + characteristicUuid + " — trying chr-only fallback");
-            for (final Map.Entry<CharacteristicKey, SubmissionPublisher<byte[]>> entry
+            for (final Map.Entry<CharacteristicKey, NotificationPublisher> entry
                     : notificationPublishers.entrySet()) {
                 if (entry.getKey().characteristicUuid().equals(expandedChr)) {
                     pub = entry.getValue();
@@ -424,15 +460,17 @@ final class MacOsBleConnection implements BleConnection {
      * Closes every notification publisher and removes it from the map.
      */
     private void closeNotificationPublishers() {
-        for (final Map.Entry<CharacteristicKey, SubmissionPublisher<byte[]>> entry
+        for (final Map.Entry<CharacteristicKey, NotificationPublisher> entry
                 : notificationPublishers.entrySet()) {
-            try {
-                scanner.setNotifyNative(connectionPtr,
-                        entry.getKey().serviceUuid(),
-                        entry.getKey().characteristicUuid(),
-                        false);
-            } catch (RuntimeException e) {
-                LOG.warning("Failed to disable notifications: " + e.getMessage());
+            if (entry.getValue().isEnabled()) {
+                try {
+                    scanner.setNotifyNative(connectionPtr,
+                            entry.getKey().serviceUuid(),
+                            entry.getKey().characteristicUuid(),
+                            false);
+                } catch (RuntimeException e) {
+                    LOG.warning("Failed to disable notifications: " + e.getMessage());
+                }
             }
             entry.getValue().close();
         }

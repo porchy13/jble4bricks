@@ -2,6 +2,7 @@ package ch.varani.bricks.ble.impl.windows;
 
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Flow.Publisher;
 import java.util.concurrent.Flow.Subscriber;
@@ -15,6 +16,7 @@ import org.jspecify.annotations.NonNull;
 import ch.varani.bricks.ble.api.BleConnection;
 import ch.varani.bricks.ble.api.BleDevice;
 import ch.varani.bricks.ble.api.BleException;
+import ch.varani.bricks.ble.util.NotificationPublisher;
 
 /**
  * Windows implementation of {@link BleConnection} backed by the WinRT
@@ -64,7 +66,7 @@ final class WindowsBleConnection implements BleConnection {
      * Per-characteristic notification publishers.  Created lazily on the first
      * call to {@link #notifications(String, String)}.
      */
-    private final Map<CharacteristicKey, SubmissionPublisher<byte[]>> notificationPublishers =
+    private final Map<CharacteristicKey, NotificationPublisher> notificationPublishers =
             new ConcurrentHashMap<>();
 
     /**
@@ -169,11 +171,39 @@ final class WindowsBleConnection implements BleConnection {
     /**
      * {@inheritDoc}
      *
-     * <p>Returns a {@link SubmissionPublisher}-backed {@link Publisher} for
+     * <p>Delegates to
+     * {@link WindowsBleScanner#writeWithResponseNative(long, String, String, byte[])}
+     * which calls {@code GattCharacteristic.WriteValueAsync()} with
+     * {@code GattWriteOption::WriteWithResponse}.
+     */
+    @Override
+    public @NonNull CompletableFuture<Void> writeWithResponse(
+            final @NonNull String serviceUuid,
+            final @NonNull String characteristicUuid,
+            final byte[] data) {
+
+        checkOpen();
+        LOG.fine(() -> "Write: chr=" + characteristicUuid + " svc=" + serviceUuid
+                + " len=" + data.length + " bytes");
+        return CompletableFuture.runAsync(() -> {
+            try {
+                scanner.writeWithResponseNative(connectionPtr, serviceUuid,
+                        characteristicUuid, data);
+            } catch (BleException e) {
+                throw new CompletionException(e);
+            }
+        });
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Returns a {@link NotificationPublisher} for
      * the given characteristic.  The same publisher is returned on repeated
-     * calls for the same {@code (serviceUuid, characteristicUuid)} pair.  If
-     * notifications have not yet been enabled on the native side they are
-     * enabled here.
+     * calls for the same {@code (serviceUuid, characteristicUuid)} pair.
+     * Notifications are enabled on the native side when the publisher
+     * receives its first subscriber, so that no notification sent by the
+     * peripheral right after enabling is lost (see {@link NotificationPublisher}).
      */
     @Override
     public @NonNull Publisher<byte[]> notifications(
@@ -183,11 +213,10 @@ final class WindowsBleConnection implements BleConnection {
         checkOpen();
         final CharacteristicKey key = new CharacteristicKey(serviceUuid, characteristicUuid);
         return notificationPublishers.computeIfAbsent(key, k -> {
-            LOG.fine(() -> "Enabling notifications: chr=" + characteristicUuid
+            LOG.fine(() -> "Notification publisher created (enabled on first subscribe): chr=" + characteristicUuid
                     + " svc=" + serviceUuid);
-            final SubmissionPublisher<byte[]> pub = new SubmissionPublisher<>();
-            scanner.setNotifyNative(connectionPtr, serviceUuid, characteristicUuid, true);
-            return pub;
+            return new NotificationPublisher(() ->
+                    scanner.setNotifyNative(connectionPtr, serviceUuid, characteristicUuid, true));
         });
     }
 
@@ -282,7 +311,7 @@ final class WindowsBleConnection implements BleConnection {
             final byte[] value) {
 
         final CharacteristicKey key = new CharacteristicKey(serviceUuid, characteristicUuid);
-        final SubmissionPublisher<byte[]> pub = notificationPublishers.get(key);
+        final NotificationPublisher pub = notificationPublishers.get(key);
         if (pub != null) {
             pub.submit(value);
         }
@@ -305,15 +334,17 @@ final class WindowsBleConnection implements BleConnection {
      * Closes every notification publisher and removes it from the map.
      */
     private void closeNotificationPublishers() {
-        for (final Map.Entry<CharacteristicKey, SubmissionPublisher<byte[]>> entry
+        for (final Map.Entry<CharacteristicKey, NotificationPublisher> entry
                 : notificationPublishers.entrySet()) {
-            try {
-                scanner.setNotifyNative(connectionPtr,
-                        entry.getKey().serviceUuid(),
-                        entry.getKey().characteristicUuid(),
-                        false);
-            } catch (RuntimeException e) {
-                LOG.warning("Failed to disable notifications: " + e.getMessage());
+            if (entry.getValue().isEnabled()) {
+                try {
+                    scanner.setNotifyNative(connectionPtr,
+                            entry.getKey().serviceUuid(),
+                            entry.getKey().characteristicUuid(),
+                            false);
+                } catch (RuntimeException e) {
+                    LOG.warning("Failed to disable notifications: " + e.getMessage());
+                }
             }
             entry.getValue().close();
         }
