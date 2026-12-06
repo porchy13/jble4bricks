@@ -242,6 +242,7 @@ public final class LinuxBleScanner implements BleScanner, LinuxBleNativeCallback
     CompletableFuture<LinuxBleConnection> connectDevice(final @NonNull String devicePath) {
         LOG.info(() -> "Connecting to device: " + devicePath);
         final long ptr = contextPtr;
+        final LinuxBleDevice knownDevice = knownDevices.get(devicePath);
         return CompletableFuture.supplyAsync(() -> {
             final long connPtr;
             try {
@@ -252,7 +253,9 @@ public final class LinuxBleScanner implements BleScanner, LinuxBleNativeCallback
                         new BleException("Connection to " + devicePath
                                 + " failed: " + e.getMessage(), e));
             }
-            final LinuxBleConnection conn = new LinuxBleConnection(connPtr, ptr, this);
+            final LinuxBleConnection conn = knownDevice != null
+                    ? new LinuxBleConnection(connPtr, ptr, this, knownDevice)
+                    : new LinuxBleConnection(connPtr, ptr, this);
             openConnections.put(connPtr, conn);
             LOG.info(() -> "Connected to device: " + devicePath
                     + " (connPtr=0x" + Long.toHexString(connPtr) + ")");
@@ -272,6 +275,22 @@ public final class LinuxBleScanner implements BleScanner, LinuxBleNativeCallback
     }
 
     /**
+     * Tells whether the connected device exposes a GATT characteristic in the
+     * given service.
+     *
+     * @param connectionPtr      pointer to the native {@code BleConnectionContext}
+     * @param serviceUuid        GATT service UUID string
+     * @param characteristicUuid GATT characteristic UUID string
+     * @return {@code true} if the characteristic exists in that service
+     */
+    boolean hasCharacteristicNative(
+            final long connectionPtr,
+            final @NonNull String serviceUuid,
+            final @NonNull String characteristicUuid) {
+        return bridge.hasCharacteristic(connectionPtr, serviceUuid, characteristicUuid);
+    }
+
+    /**
      * Writes bytes to a GATT characteristic without requesting an ATT
      * response.
      *
@@ -279,12 +298,13 @@ public final class LinuxBleScanner implements BleScanner, LinuxBleNativeCallback
      * @param serviceUuid        GATT service UUID string
      * @param characteristicUuid GATT characteristic UUID string
      * @param data               bytes to write
+     * @throws BleException if the native write fails
      */
     void writeWithoutResponseNative(
             final long connectionPtr,
             final @NonNull String serviceUuid,
             final @NonNull String characteristicUuid,
-            final byte[] data) {
+            final byte[] data) throws BleException {
         bridge.writeWithoutResponse(connectionPtr, serviceUuid, characteristicUuid, data);
     }
 
@@ -294,12 +314,13 @@ public final class LinuxBleScanner implements BleScanner, LinuxBleNativeCallback
      * @param connectionPtr      pointer to the native {@code BleConnectionContext}
      * @param serviceUuid        GATT service UUID string
      * @param characteristicUuid GATT characteristic UUID string
-     * @return the characteristic value bytes, or an empty array on failure
+     * @return the characteristic value bytes; an empty array if the bridge returned none
+     * @throws BleException if the native read fails
      */
     byte[] readCharacteristicNative(
             final long connectionPtr,
             final @NonNull String serviceUuid,
-            final @NonNull String characteristicUuid) {
+            final @NonNull String characteristicUuid) throws BleException {
         final byte[] result =
                 bridge.readCharacteristic(connectionPtr, serviceUuid, characteristicUuid);
         return result != null ? result : new byte[0];

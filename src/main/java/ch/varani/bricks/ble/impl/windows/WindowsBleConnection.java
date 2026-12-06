@@ -235,9 +235,16 @@ final class WindowsBleConnection implements BleConnection {
      * {@inheritDoc}
      *
      * <p>Calls {@link #disconnect()} and waits for it to complete.
+     *
+     * <p>If the calling thread is already interrupted before this method is
+     * invoked, the interrupt flag is cleared, the disconnect is still performed,
+     * the interrupt flag is restored, and an {@link InterruptedException}-wrapped
+     * {@link BleException} is thrown.  This avoids silently swallowing a
+     * pre-existing interrupt while still ensuring the native disconnect completes.
      */
     @Override
     public void close() throws BleException {
+        final boolean wasInterrupted = Thread.interrupted();
         try {
             disconnect().get();
         } catch (InterruptedException e) {
@@ -245,6 +252,11 @@ final class WindowsBleConnection implements BleConnection {
             throw new BleException("Disconnect interrupted", e);
         } catch (java.util.concurrent.ExecutionException e) {
             throw new BleException("Disconnect failed: " + e.getMessage(), e);
+        }
+        if (wasInterrupted) {
+            Thread.currentThread().interrupt();
+            throw new BleException("Disconnect interrupted",
+                    new InterruptedException("Thread was interrupted before close()"));
         }
     }
 

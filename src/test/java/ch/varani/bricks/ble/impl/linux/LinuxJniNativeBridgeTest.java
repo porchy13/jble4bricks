@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
+import ch.varani.bricks.ble.api.BleException;
 import ch.varani.bricks.ble.util.NativeLibraryLoader;
 
 /**
@@ -37,7 +38,7 @@ class LinuxJniNativeBridgeTest {
      * for each delegating call site.
      */
     @Test
-    void allMethods_delegateToNative_coveredByMock() {
+    void allMethods_delegateToNative_coveredByMock() throws BleException {
         try (var loaderMock = mockStatic(NativeLibraryLoader.class);
              var bridgeMock = mockConstruction(LinuxJniNativeBridge.class, (mock, ctx) -> {
                  when(mock.init(any())).thenReturn(CTX_PTR);
@@ -73,6 +74,9 @@ class LinuxJniNativeBridgeTest {
             /* writeWithoutResponse */
             bridge.writeWithoutResponse(connPtr, "svc", "chr", new byte[]{0x03});
 
+            /* hasCharacteristic */
+            assertFalse(bridge.hasCharacteristic(connPtr, "svc", "chr"));
+
             /* readCharacteristic */
             final byte[] data = bridge.readCharacteristic(connPtr, "svc", "chr");
             assertArrayEquals(new byte[]{0x01, 0x02}, data);
@@ -92,6 +96,7 @@ class LinuxJniNativeBridgeTest {
             verify(bridge).connect(ctxPtr, "uuid-device");
             verify(bridge).disconnect(ctxPtr, connPtr);
             verify(bridge).writeWithoutResponse(connPtr, "svc", "chr", new byte[]{0x03});
+            verify(bridge).hasCharacteristic(connPtr, "svc", "chr");
             verify(bridge).readCharacteristic(connPtr, "svc", "chr");
             verify(bridge).setNotify(connPtr, "svc", "chr", true);
             verify(bridge).setNotify(connPtr, "svc", "chr", false);

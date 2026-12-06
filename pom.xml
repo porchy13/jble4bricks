@@ -31,6 +31,8 @@
         <junit.version>5.12.2</junit.version>
         <mockito.version>5.18.0</mockito.version>
         <awaitility.version>4.3.0</awaitility.version>
+        <!-- Terminal UI used only by the interactive hardware tests (src/it/java) -->
+        <lanterna.version>3.1.2</lanterna.version>
 
         <!-- Plugin versions -->
         <maven-clean-plugin.version>3.4.1</maven-clean-plugin.version>
@@ -51,6 +53,15 @@
         <jacoco-maven-plugin.version>0.8.13</jacoco-maven-plugin.version>
         <versions-maven-plugin.version>2.18.0</versions-maven-plugin.version>
         <exec-maven-plugin.version>3.5.1</exec-maven-plugin.version>
+        <build-helper-maven-plugin.version>3.6.1</build-helper-maven-plugin.version>
+
+        <!--
+          Hardware integration tests (src/it/java, *IT.java) need real BLE devices
+          and one of them is an interactive terminal UI.  They are always compiled
+          but only executed when the "hardware" profile is active:
+            mvn verify -Phardware
+        -->
+        <skipITs>true</skipITs>
 
         <!-- Native build output directory (relative to ${project.build.directory}) -->
         <native.build.dir>${project.build.directory}/native</native.build.dir>
@@ -124,6 +135,13 @@
                 <artifactId>awaitility</artifactId>
                 <version>${awaitility.version}</version>
             </dependency>
+
+            <!-- Lanterna (terminal UI for interactive hardware tests) -->
+            <dependency>
+                <groupId>com.googlecode.lanterna</groupId>
+                <artifactId>lanterna</artifactId>
+                <version>${lanterna.version}</version>
+            </dependency>
         </dependencies>
     </dependencyManagement>
 
@@ -167,6 +185,11 @@
         <dependency>
             <groupId>org.awaitility</groupId>
             <artifactId>awaitility</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>com.googlecode.lanterna</groupId>
+            <artifactId>lanterna</artifactId>
             <scope>test</scope>
         </dependency>
     </dependencies>
@@ -252,6 +275,11 @@
                     <groupId>org.codehaus.mojo</groupId>
                     <artifactId>exec-maven-plugin</artifactId>
                     <version>${exec-maven-plugin.version}</version>
+                </plugin>
+                <plugin>
+                    <groupId>org.codehaus.mojo</groupId>
+                    <artifactId>build-helper-maven-plugin</artifactId>
+                    <version>${build-helper-maven-plugin.version}</version>
                 </plugin>
             </plugins>
         </pluginManagement>
@@ -371,9 +399,52 @@
                 </configuration>
             </plugin>
 
-            <!-- Failsafe — run integration tests (*IT.java) -->
+            <!-- Register src/it/java and src/it/resources as test sources so that the
+                 hardware integration tests are compiled (and visible in the IDE)
+                 together with the library. -->
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>build-helper-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <id>add-it-sources</id>
+                        <phase>generate-test-sources</phase>
+                        <goals>
+                            <goal>add-test-source</goal>
+                        </goals>
+                        <configuration>
+                            <sources>
+                                <source>${project.basedir}/src/it/java</source>
+                            </sources>
+                        </configuration>
+                    </execution>
+                    <execution>
+                        <id>add-it-resources</id>
+                        <phase>generate-test-resources</phase>
+                        <goals>
+                            <goal>add-test-resource</goal>
+                        </goals>
+                        <configuration>
+                            <resources>
+                                <resource>
+                                    <directory>${project.basedir}/src/it/resources</directory>
+                                </resource>
+                            </resources>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+
+            <!-- Failsafe — run hardware integration tests (*IT.java).
+                 Skipped unless the "hardware" profile is active (see skipITs). -->
             <plugin>
                 <artifactId>maven-failsafe-plugin</artifactId>
+                <configuration>
+                    <skipITs>${skipITs}</skipITs>
+                    <!-- FINE-level logging of the ch.varani.bricks.ble hierarchy,
+                         essential to diagnose BLE connection issues on real hardware. -->
+                    <argLine>-Djava.util.logging.config.file=${project.build.testOutputDirectory}/logging.properties</argLine>
+                </configuration>
                 <executions>
                     <execution>
                         <goals>
@@ -533,6 +604,20 @@
 
          ========================================================= -->
     <profiles>
+
+        <!-- ── Hardware integration tests ───────────────────────────────
+             Runs the *IT.java classes from src/it/java against real BLE
+             devices.  Usage:
+               mvn verify -Phardware
+               mvn verify -Phardware -Dit.test=LegoHubIT
+             See README.md, section "Hardware Integration Tests".
+             ────────────────────────────────────────────────────────────── -->
+        <profile>
+            <id>hardware</id>
+            <properties>
+                <skipITs>false</skipITs>
+            </properties>
+        </profile>
 
         <!-- ── macOS native build ────────────────────────────────────────
              Activated automatically on Mac OS X.

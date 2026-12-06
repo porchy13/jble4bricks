@@ -244,14 +244,21 @@ class LinuxBleScannerTest {
     }
 
     @Test
-    void writeWithoutResponseNative_delegatesToBridge() {
+    void hasCharacteristicNative_bridgeReturnsTrue_returnsTrue() {
+        when(bridge.hasCharacteristic(CONN_PTR, "svc", "chr")).thenReturn(true);
+
+        assertTrue(scanner.hasCharacteristicNative(CONN_PTR, "svc", "chr"));
+    }
+
+    @Test
+    void writeWithoutResponseNative_delegatesToBridge() throws BleException {
         final byte[] data = {0x01, 0x02};
         scanner.writeWithoutResponseNative(CONN_PTR, "svc", "chr", data);
         verify(bridge).writeWithoutResponse(CONN_PTR, "svc", "chr", data);
     }
 
     @Test
-    void readCharacteristicNative_bridgeReturnsBytes_returnsSameBytes() {
+    void readCharacteristicNative_bridgeReturnsBytes_returnsSameBytes() throws BleException {
         final byte[] expected = {0x03, 0x04};
         when(bridge.readCharacteristic(CONN_PTR, "svc", "chr")).thenReturn(expected);
 
@@ -260,7 +267,7 @@ class LinuxBleScannerTest {
     }
 
     @Test
-    void readCharacteristicNative_bridgeReturnsNull_returnsEmptyArray() {
+    void readCharacteristicNative_bridgeReturnsNull_returnsEmptyArray() throws BleException {
         when(bridge.readCharacteristic(CONN_PTR, "svc", "chr")).thenReturn(null);
 
         final byte[] result = scanner.readCharacteristicNative(CONN_PTR, "svc", "chr");
@@ -268,6 +275,16 @@ class LinuxBleScannerTest {
             () -> assertNotNull(result),
             () -> assertEquals(0, result.length)
         );
+    }
+
+    @Test
+    void writeWithoutResponseNative_bridgeThrows_propagatesBleException() throws BleException {
+        final byte[] data = {0x01};
+        doThrow(new BleException("WriteValue failed")).when(bridge)
+                .writeWithoutResponse(CONN_PTR, "svc", "chr", data);
+
+        assertThrows(BleException.class,
+                () -> scanner.writeWithoutResponseNative(CONN_PTR, "svc", "chr", data));
     }
 
     @Test
@@ -456,5 +473,31 @@ class LinuxBleScannerTest {
         } finally {
             logger.setLevel(savedLevel);
         }
+    }
+
+    /* ─────────────────────────────────────────────────────────────────────────
+       connectDevice — knownDevice != null branch
+       ───────────────────────────────────────────────────────────────────────── */
+
+    @Test
+    void connectDevice_withKnownDevice_returnsConnectionWithDevice() throws Exception {
+        /*
+         * Pre-populate knownDevices by simulating a scan result for the target
+         * device path before calling connectDevice.  This exercises the
+         * {@code knownDevice != null} branch of the ternary in connectDevice.
+         */
+        final String devicePath = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_0A";
+        scanner.startScan(found::add).get();
+        scanner.onDeviceFound(devicePath, "DevX", -55, new byte[0]);
+
+        when(bridge.connect(CTX_PTR, devicePath)).thenReturn(CONN_PTR);
+
+        final LinuxBleConnection conn = scanner.connectDevice(devicePath).get();
+
+        assertAll(
+            () -> assertNotNull(conn),
+            () -> assertEquals(CONN_PTR, conn.connectionPtr()),
+            () -> assertEquals(CTX_PTR, conn.contextPtr())
+        );
     }
 }

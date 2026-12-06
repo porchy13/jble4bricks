@@ -152,6 +152,11 @@ public final class LegoProtocolConstants {
      * [0x01, 0x02, portId, deviceType, mode, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01]
      * </pre>
      * Unsubscribe: same bytes but last byte = {@code 0x00}.
+     *
+     * <p><b>Service placement:</b> resides in {@link #WEDO2_SERVICE_2_UUID} ({@code 0x4F0E}),
+     * not in {@link #WEDO2_SERVICE_UUID}. On Linux the characteristic is looked up by
+     * (service, characteristic) pair, so writing it with the wrong service is silently dropped.
+     * Reference: imurvai/brickcontroller2 — {@code Wedo2Device.cs} ({@code CONTROL_SERVICE_UUID}).
      */
     public static final String WEDO2_PORT_TYPE_WRITE_UUID =
             "00001563-1212-efde-1523-785feabcd123";
@@ -164,6 +169,11 @@ public final class LegoProtocolConstants {
      * [portId, typeId, mode, power]
      * </pre>
      * where {@code power} is a signed byte in the range −100 to +100.
+     *
+     * <p><b>Service placement:</b> resides in {@link #WEDO2_SERVICE_2_UUID} ({@code 0x4F0E}),
+     * not in {@link #WEDO2_SERVICE_UUID}. On Linux the characteristic is looked up by
+     * (service, characteristic) pair, so writing it with the wrong service is silently dropped.
+     * Reference: imurvai/brickcontroller2 — {@code Wedo2Device.cs} ({@code CONTROL_SERVICE_UUID}).
      */
     public static final String WEDO2_MOTOR_VALUE_WRITE_UUID =
             "00001565-1212-efde-1523-785feabcd123";
