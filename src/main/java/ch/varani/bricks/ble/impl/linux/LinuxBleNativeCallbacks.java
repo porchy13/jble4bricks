@@ -26,9 +26,12 @@ interface LinuxBleNativeCallbacks {
      * Called by the native layer each time a BLE advertisement is received during
      * a scan.
      *
-     * <p>Corresponds to the BlueZ D-Bus signal
-     * {@code org.freedesktop.DBus.ObjectManager.InterfacesAdded} filtered for
-     * {@code org.bluez.Device1} objects in {@code BleBridge.c}.
+     * <p>Corresponds, in {@code BleBridge.c}, to the BlueZ D-Bus signal
+     * {@code org.freedesktop.DBus.ObjectManager.InterfacesAdded} for new
+     * {@code org.bluez.Device1} objects, and to
+     * {@code org.freedesktop.DBus.Properties.PropertiesChanged} on known
+     * {@code org.bluez.Device1} objects that advertise again. Only devices
+     * advertising the scan's service UUID filter, if any, are reported.
      *
      * @param id               the BlueZ D-Bus object path of the device (e.g.
      *                         {@code /org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF})

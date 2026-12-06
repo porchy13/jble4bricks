@@ -74,6 +74,7 @@ typedef struct BleContext {
     gboolean         scanning;       /* Whether StartDiscovery was called               */
     guint            ifaceAddedSub;  /* D-Bus signal subscription ID                    */
     guint            devPropsSub;    /* PropertiesChanged on Device1 while scanning     */
+    gchar           *scanServiceUuid; /* Normalised service UUID filter, or NULL       */
 } BleContext;
 
 /**
@@ -496,10 +497,74 @@ static void on_properties_changed(GDBusConnection  *connection,
    Device reporting helper — shared by InterfacesAdded and scan-start cache
    ────────────────────────────────────────────────────────────────────────── */
 
+/** Suffix of the Bluetooth Base UUID, used to expand 16- and 32-bit UUIDs. */
+#define BLUETOOTH_BASE_UUID_SUFFIX "-0000-1000-8000-00805f9b34fb"
+
+/**
+ * Normalises a service UUID to the lowercase 128-bit form used by BlueZ in
+ * the org.bluez.Device1 "UUIDs" property.  16-bit ("180a") and 32-bit
+ * ("0000180a") short forms are expanded with the Bluetooth Base UUID.
+ *
+ * @param uuid UUID string as given by the caller; may be NULL
+ * @return a newly allocated normalised string (free with g_free), or NULL
+ *         when uuid is NULL or empty
+ */
+static gchar *normalize_service_uuid(const gchar *uuid) {
+    if (uuid == NULL || uuid[0] == '\0') {
+        return NULL;
+    }
+    gchar *lower = g_ascii_strdown(uuid, -1);
+    gchar *full;
+    switch (strlen(lower)) {
+        case 4:
+            full = g_strconcat("0000", lower, BLUETOOTH_BASE_UUID_SUFFIX, NULL);
+            break;
+        case 8:
+            full = g_strconcat(lower, BLUETOOTH_BASE_UUID_SUFFIX, NULL);
+            break;
+        default:
+            return lower;
+    }
+    g_free(lower);
+    return full;
+}
+
+/**
+ * Tells whether an org.bluez.Device1 properties dict advertises a service.
+ *
+ * BlueZ fills the "UUIDs" property (type as) of an LE device from the
+ * service UUIDs found in its advertising and scan response data.
+ *
+ * @param dev_props    GVariant a{sv} properties dict from org.bluez.Device1
+ * @param service_uuid normalised lowercase 128-bit UUID
+ * @return TRUE if the UUID is listed
+ */
+static gboolean device_advertises_service(GVariant    *dev_props,
+                                          const gchar *service_uuid) {
+    GVariant *uuids_v = g_variant_lookup_value(dev_props, "UUIDs",
+            G_VARIANT_TYPE_STRING_ARRAY);
+    if (uuids_v == NULL) {
+        return FALSE;
+    }
+    gboolean found = FALSE;
+    gsize count = 0;
+    const gchar **uuids = g_variant_get_strv(uuids_v, &count);
+    for (gsize i = 0; i < count && !found; i++) {
+        found = g_ascii_strcasecmp(uuids[i], service_uuid) == 0;
+    }
+    g_free(uuids);
+    g_variant_unref(uuids_v);
+    return found;
+}
+
 /**
  * Reports a single org.bluez.Device1 object to the Java onDeviceFound
  * callback.  Called both from on_interfaces_added (new advertisement) and
  * from emit_cached_devices (pre-existing BlueZ object tree entries).
+ *
+ * When a service UUID filter is active (ctx->scanServiceUuid), devices that
+ * do not advertise that service are not reported.  They may be reported
+ * later, when BlueZ adds the UUID from a scan response.
  *
  * Must be called from the GLib main-loop thread (or with the loop thread
  * attached to the JVM).  Attaches the current thread to the JVM, fires the
@@ -512,6 +577,11 @@ static void on_properties_changed(GDBusConnection  *connection,
 static void report_device(BleContext *ctx,
                            const gchar *dev_path,
                            GVariant    *dev_props) {
+    if (ctx->scanServiceUuid != NULL
+            && !device_advertises_service(dev_props, ctx->scanServiceUuid)) {
+        return;
+    }
+
     GVariant *name_v = g_variant_lookup_value(dev_props, "Name",
             G_VARIANT_TYPE_STRING);
     GVariant *rssi_v = g_variant_lookup_value(dev_props, "RSSI",
@@ -723,7 +793,8 @@ static void on_interfaces_added(GDBusConnection  *connection,
  *
  * BlueZ emits InterfacesAdded only for devices that are new to its object
  * tree.  When a device it already knows advertises again, it updates the
- * RSSI and/or ManufacturerData properties of the existing object instead.
+ * RSSI, ManufacturerData and/or UUIDs properties of the existing object
+ * instead (UUIDs also changes when a scan response adds a service UUID).
  * This handler reports such a device by reading all its Device1 properties
  * (org.freedesktop.DBus.Properties.GetAll) and calling report_device().
  *
@@ -763,9 +834,11 @@ static void on_device_properties_changed(GDBusConnection  *connection,
             G_VARIANT_TYPE_INT16);
     GVariant *mfr_v  = g_variant_lookup_value(changed_props,
             "ManufacturerData", NULL);
-    const gboolean advertised = rssi_v != NULL || mfr_v != NULL;
-    if (rssi_v != NULL) { g_variant_unref(rssi_v); }
-    if (mfr_v  != NULL) { g_variant_unref(mfr_v);  }
+    GVariant *uuids_v = g_variant_lookup_value(changed_props, "UUIDs", NULL);
+    const gboolean advertised = rssi_v != NULL || mfr_v != NULL || uuids_v != NULL;
+    if (rssi_v  != NULL) { g_variant_unref(rssi_v);  }
+    if (mfr_v   != NULL) { g_variant_unref(mfr_v);   }
+    if (uuids_v != NULL) { g_variant_unref(uuids_v); }
     g_variant_unref(changed_props);
     if (!advertised) {
         return;
@@ -854,6 +927,7 @@ static gpointer run_main_loop(gpointer data) {
 
 typedef struct StartScanData {
     BleContext *ctx;
+    gchar      *serviceUuid;  /* normalised filter (ownership moves to ctx), or NULL */
     gboolean    ok;
 } StartScanData;
 
@@ -861,6 +935,10 @@ static gboolean do_start_scan(gpointer user_data) {
     InvokeEnv    *env  = (InvokeEnv *) user_data;
     StartScanData *d   = (StartScanData *) env->data;
     BleContext   *ctx  = d->ctx;
+
+    g_free(ctx->scanServiceUuid);
+    ctx->scanServiceUuid = d->serviceUuid;
+    d->serviceUuid = NULL;
 
     ctx->ifaceAddedSub = g_dbus_connection_signal_subscribe(
             ctx->bus,
@@ -933,6 +1011,8 @@ static gboolean do_stop_scan(gpointer user_data) {
             NULL, NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &err);
     if (err != NULL) { g_error_free(err); }
     ctx->scanning = FALSE;
+    g_free(ctx->scanServiceUuid);
+    ctx->scanServiceUuid = NULL;
 
     invoke_env_signal(env);
     return G_SOURCE_REMOVE;
@@ -1414,18 +1494,33 @@ JNIEXPORT void JNICALL
 Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeStartScan(
         JNIEnv *env, jobject obj, jlong ctxPtr, jstring serviceUuid) {
     (void) obj;
-    (void) serviceUuid;  /* filter not applied at adapter level in this impl */
-    (void) env;
 
     BleContext *ctx = (BleContext *) (intptr_t) ctxPtr;
     if (ctx == NULL) { return; }
 
-    StartScanData d = { ctx, FALSE };
+    /*
+     * The service UUID filter is applied in report_device() against the
+     * org.bluez.Device1 "UUIDs" property, not with Adapter1.SetDiscoveryFilter:
+     * BlueZ reports property changes of every known device to every client,
+     * whatever the discovery filter, so filtering at report time is needed
+     * anyway.
+     */
+    gchar *filter = NULL;
+    if (serviceUuid != NULL) {
+        const char *raw = (*env)->GetStringUTFChars(env, serviceUuid, NULL);
+        if (raw != NULL) {
+            filter = normalize_service_uuid(raw);
+            (*env)->ReleaseStringUTFChars(env, serviceUuid, raw);
+        }
+    }
+
+    StartScanData d = { ctx, filter, FALSE };
     InvokeEnv inv;
     invoke_env_init(&inv, &d);
     g_main_context_invoke_full(ctx->mainCtx, G_PRIORITY_DEFAULT,
             do_start_scan, &inv, NULL);
     invoke_env_wait(&inv);
+    g_free(d.serviceUuid);  /* NULL unless do_start_scan did not take it */
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -1778,6 +1873,9 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeDestroy(
         g_dbus_connection_signal_unsubscribe(ctx->bus, ctx->devPropsSub);
         ctx->devPropsSub = 0;
     }
+
+    g_free(ctx->scanServiceUuid);
+    ctx->scanServiceUuid = NULL;
 
     /* Release D-Bus connection */
     g_object_unref(ctx->bus);
