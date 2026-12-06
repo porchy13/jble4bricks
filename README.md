@@ -1325,6 +1325,104 @@ mvn javadoc:jar
 
 ---
 
+## Hardware Integration Tests
+
+Tests that exercise the library against real BLE hardware live in `src/it/java`
+(package `ch.varani.bricks.ble.hardware`) and are named `*IT.java`. They are always
+compiled with the library — no separate project or `mvn install` is needed — but they
+are only **executed** when the `hardware` Maven profile is active, so a plain
+`mvn verify` never requires physical devices.
+
+```bash
+# Run every hardware test
+mvn verify -Phardware
+
+# Run a single test class
+mvn verify -Phardware -Dit.test="LegoHubIT"
+
+# Run a single test method
+mvn verify -Phardware -Dit.test="LegoHubIT#readBatteryVoltage_legoHub_returnsValidResponse"
+```
+
+Requirements: a Bluetooth adapter that is enabled and not used by another application.
+FINE-level logging of the `ch.varani.bricks.ble` hierarchy is enabled during these runs
+(`src/it/resources/logging.properties`) to help diagnose connection problems.
+
+### Configuring device identifiers
+
+Connection and command tests are gated on device identifiers set in
+`src/it/java/ch/varani/bricks/ble/hardware/HardwareTestConfig.java`. Leave an identifier
+`null` to skip the connection tests for that brand; scan tests still run. The scan
+timeouts (`SCAN_TIMEOUT_SECONDS`, `CONNECT_TIMEOUT_SECONDS`) can be raised there as well.
+
+To find a device identifier, power the device on and run the matching scan test — it
+prints the `id=` of every device it discovers:
+
+| Brand                 | Scan test                                           |
+|-----------------------|-----------------------------------------------------|
+| LEGO Powered Up       | `LegoHubIT#scan_legoHub_isDiscovered`               |
+| SBrick / SBrick Plus  | `SBrickIT#scan_sbrick_isDiscovered`                 |
+| Circuit Cubes (Tenka) | `CircuitCubesIT#scan_circuitCubes_isDiscovered`     |
+| BuWizz 2.0            | `BuWizzIT.BuWizz2Tests#scan_buWizz2_isDiscovered`   |
+| BuWizz 3.0            | `BuWizzIT.BuWizz3Tests#scan_buWizz3_isDiscovered`   |
+
+### Enabling tests
+
+`LegoHubIT`, `SBrickIT`, `CircuitCubesIT` and `BuWizzIT` (and its nested classes) carry
+a class-level `@Disabled` annotation: remove it for the hardware you have available.
+
+### Multi-hub dashboard
+
+`dashboard.MultiHubDashboardIT` is an interactive terminal UI (Lanterna) that drives any
+number of hubs at the same time — WeDo 2.0, LEGO Powered Up hubs (City / Technic / Boost)
+and Circuit Cubes. Run it on its own:
+
+```bash
+mvn verify -Phardware -Dit.test="MultiHubDashboardIT"
+```
+
+At start-up a menu asks for the type of the first hub, then lists the matching devices as
+they are discovered (devices configured in `HardwareTestConfig` are listed first, marked
+with ★); menus are driven with `↑`/`↓` and `Enter`, or with digits. The chosen hub gets a
+panel using the whole screen; press `+` to add another hub, whose panel is placed next to
+(then below) the previous ones. Each hub connects in the background, so a hub that is
+switched off never blocks the others.
+
+The ports of a panel follow what the hub reports as plugged in: a motor gets a speed
+control, a sensor shows its reading (WeDo 2.0 distance sensor) or its name, an empty port
+is shown as such. LEGO motors with an encoder (Technic L/XL, angular motors, Boost motor)
+can be switched to position control, in which `←`/`→` turn the motor by 15° and the panel
+shows the angle measured by the motor. Circuit Cubes outputs cannot be detected and are
+always offered as motors.
+
+| Key | Action |
+|---|---|
+| `+` / `n` | Add a hub |
+| `Tab` / `1`–`9` | Select the hub receiving the commands |
+| `↑` / `↓` | Select the port (ports with a motor or a light) |
+| `←` / `→` | Speed ±10 % on the selected port, or rotation ±15° in position mode |
+| `m` | Switch a motor with an encoder between speed and position control |
+| `Space` | Stop every motor of the selected hub |
+| `r` | Retry a failed connection |
+| `x` | Disconnect and remove the selected hub |
+| `q` | Stop all motors, disconnect and quit |
+
+Each panel shows the connection state and the battery level. For Circuit Cubes the cube
+reports a voltage, converted to a percentage between 2.49 V (empty) and 3.96 V (full), the
+range measured by the circuit-cubes-python-interface project. The WeDo 2.0 panel shows the
+Battery Service level together with the voltage measured by the hub's internal voltage
+sensor, and adds two rows for the built-in devices: `LED` (`←`/`→` cycle through the colours
+or `auto`, which follows the distance sensor) and `SON` (`←`/`→` play the previous or next
+note of the scale on the piezo buzzer). Only test messages and warnings are shown on screen;
+the complete FINE-level log goes to `multihub-dashboard-<date>-<time>.log` in the system
+temporary directory, one file per run.
+
+No test other than the interactive one drives motors: command tests only assert that the
+write completes without a BLE error. The BuWizz tests follow the published protocol
+documentation and have not been verified against physical hardware.
+
+---
+
 ## Quality Gates
 
 Every build enforces the following quality rules:
@@ -1359,6 +1457,8 @@ src/
     util/           # Internal helpers (not part of the public API)
   test/java/ch/varani/bricks/ble/
     # Mirrors the main tree; every production class has a corresponding test class
+  it/java/ch/varani/bricks/ble/hardware/
+    # Hardware integration tests (*IT.java), run with: mvn verify -Phardware
 ```
 
 The `api` and `api/dsl` packages are the only packages that library consumers depend on. All
