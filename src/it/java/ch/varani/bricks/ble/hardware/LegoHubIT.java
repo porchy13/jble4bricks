@@ -63,8 +63,10 @@ class LegoHubIT {
      *
      * <p>Scans using the LEGO Hub Service UUID filter and waits up to
      * {@link HardwareTestConfig#SCAN_TIMEOUT_SECONDS} seconds for a device
-     * to appear. Prints the discovered device IDs so you can populate
-     * {@link HardwareTestConfig#LEGO_HUB_ID}.
+     * advertising the LEGO manufacturer ID ({@code 0x0397}) to appear. The
+     * manufacturer data is checked as well because the service filter is not
+     * applied by every platform (BlueZ reports every nearby device). Prints the
+     * discovered hub IDs so you can populate {@link HardwareTestConfig#LEGO_HUB_ID}.
      */
     @Test
     void scan_legoHub_isDiscovered() throws Exception {
@@ -72,6 +74,9 @@ class LegoHubIT {
         final var latch = new CountDownLatch(1);
 
         scanner.startScan(LegoProtocolConstants.HUB_SERVICE_UUID, device -> {
+            if (!isLegoAdvertisement(device.manufacturerData())) {
+                return;
+            }
             found.add(device);
             System.out.println("[LegoHubIT] Discovered: id=" + device.id()
                     + " name=" + device.name()
@@ -88,6 +93,22 @@ class LegoHubIT {
                 + HardwareTestConfig.SCAN_TIMEOUT_SECONDS + " seconds. "
                 + "Ensure the hub is powered on and within BLE range.");
         assertFalse(found.isEmpty(), "Device list must not be empty after discovery");
+    }
+
+    /**
+     * Tells whether manufacturer data starts with the LEGO System A/S company ID
+     * ({@code 0x0397}, little-endian).
+     *
+     * @param data manufacturer data as reported by the scanner; may be {@code null}
+     * @return {@code true} for a LEGO advertisement
+     */
+    private static boolean isLegoAdvertisement(final byte[] data) {
+        return data != null
+                && data.length >= LegoProtocolConstants.MANUFACTURER_DATA_MIN_LENGTH
+                && (data[LegoProtocolConstants.MANUFACTURER_DATA_IDX_MFR_ID_LSB] & 0xFF)
+                        == LegoProtocolConstants.MANUFACTURER_ID_LSB
+                && (data[LegoProtocolConstants.MANUFACTURER_DATA_IDX_MFR_ID_MSB] & 0xFF)
+                        == LegoProtocolConstants.MANUFACTURER_ID_MSB;
     }
 
     /**
