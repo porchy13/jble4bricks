@@ -243,6 +243,12 @@ final class LinuxJniNativeBridge implements LinuxNativeBridge {
     /**
      * Starts a BLE discovery session via {@code org.bluez.Adapter1.StartDiscovery}.
      *
+     * <p>When {@code serviceUuid} is not {@code null}, only devices whose
+     * {@code org.bluez.Device1.UUIDs} property (the service UUIDs found in their
+     * advertising and scan response data) contains it are reported. 16- and
+     * 32-bit short forms are expanded with the Bluetooth Base UUID; the
+     * comparison ignores case.
+     *
      * <p>Native function:
      * {@code Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeStartScan}
      * in {@code BleBridge.c}.
