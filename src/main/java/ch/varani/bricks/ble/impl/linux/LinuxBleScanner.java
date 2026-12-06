@@ -400,10 +400,25 @@ public final class LinuxBleScanner implements BleScanner, LinuxBleNativeCallback
             LOG.fine(() -> "onDeviceFound: no active scan, discarding device: " + id);
             return;
         }
-        LOG.info(() -> "Device found: id=" + id + " name='" + name + "' rssi=" + rssi
-                + " mfrData=" + manufacturerData.length + " bytes");
-        final LinuxBleDevice device = knownDevices.computeIfAbsent(
-                id, path -> new LinuxBleDevice(path, name, rssi, manufacturerData, this));
+        /*
+         * Every advertisement is reported (DuplicateData), so the cached device is
+         * replaced by the latest report.  BlueZ may announce a device before its
+         * manufacturer data is known (e.g. data carried in the scan response) and
+         * later reports may omit it, so the last non-empty payload is kept.
+         */
+        final LinuxBleDevice known = knownDevices.get(id);
+        final byte[] mfrData = manufacturerData.length == 0 && known != null
+                ? known.manufacturerData()
+                : manufacturerData;
+        final LinuxBleDevice device = new LinuxBleDevice(id, name, rssi, mfrData, this);
+        knownDevices.put(id, device);
+        if (known == null) {
+            LOG.info(() -> "Device found: id=" + id + " name='" + name + "' rssi=" + rssi
+                    + " mfrData=" + mfrData.length + " bytes");
+        } else {
+            LOG.fine(() -> "Device updated: id=" + id + " name='" + name + "' rssi=" + rssi
+                    + " mfrData=" + mfrData.length + " bytes");
+        }
         cb.onDeviceFound(device);
     }
 

@@ -1,6 +1,7 @@
 package ch.varani.bricks.ble.impl.linux;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -179,6 +180,51 @@ class LinuxBleScannerTest {
             () -> assertEquals("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02", found.get(0).id()),
             () -> assertEquals("/org/bluez/hci0/dev_AA_BB_CC_DD_EE_02", found.get(1).id())
         );
+    }
+
+    @Test
+    void onDeviceFound_laterReportWithManufacturerData_replacesCachedData() throws Exception {
+        final String path = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_05";
+        final byte[] mfr = {(byte) 0x98, 0x01, 0x06};
+        scanner.startScan(found::add).get();
+        scanner.onDeviceFound(path, "SBrick", -50, new byte[0]);
+        scanner.onDeviceFound(path, "SBrick", -40, mfr);
+
+        assertAll(
+            () -> assertArrayEquals(mfr, found.get(1).manufacturerData()),
+            () -> assertEquals(-40, found.get(1).rssi())
+        );
+    }
+
+    @Test
+    void onDeviceFound_laterReportWithoutManufacturerData_keepsKnownData() throws Exception {
+        final String path = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_06";
+        final byte[] mfr = {(byte) 0x98, 0x01, 0x06};
+        scanner.startScan(found::add).get();
+        scanner.onDeviceFound(path, "SBrick", -50, mfr);
+        scanner.onDeviceFound(path, "SBrick", -45, new byte[0]);
+
+        assertAll(
+            () -> assertArrayEquals(mfr, found.get(1).manufacturerData()),
+            () -> assertEquals(-45, found.get(1).rssi())
+        );
+    }
+
+    @Test
+    void onDeviceFound_repeatedReport_fineLevelLog_lambdaExecuted() throws Exception {
+        final Logger logger = Logger.getLogger(LinuxBleScanner.class.getName());
+        final Level savedLevel = logger.getLevel();
+        logger.setLevel(Level.FINE);
+        try {
+            final String path = "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_07";
+            scanner.startScan(found::add).get();
+            scanner.onDeviceFound(path, "Dev", -60, new byte[0]);
+            scanner.onDeviceFound(path, "Dev", -61, new byte[0]);
+
+            assertEquals(2, found.size());
+        } finally {
+            logger.setLevel(savedLevel);
+        }
     }
 
     @Test

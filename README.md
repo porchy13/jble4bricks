@@ -868,6 +868,20 @@ The `forWeDo2()` shortcut is equivalent to `forLegoHubType(LegoHubType.WEDO2_HUB
 DeviceDsl hub = dsl.scan().forWeDo2().timeoutSeconds(10).first();
 ```
 
+### Filtering SBricks
+
+SBricks do not advertise their Remote Control service UUID: they are recognised by the
+Vengit Limited manufacturer ID (`SBrickProtocolConstants.MANUFACTURER_ID`, `0x0198`) in their
+advertisement. `forSBricks()` therefore clears any service UUID filter and adds a
+manufacturer-data filter:
+
+```java
+DeviceDsl sbrick = dsl.scan().forSBricks().timeoutSeconds(10).first();
+```
+
+Each device is collected at most once by `first()` / `collect(n)`, even though platforms
+report it again for every advertisement it sends.
+
 ### Filtering by device identifier (train layout management)
 
 Use `withDeviceId(String)` to wait for a hub with a known persistent BLE identifier.
@@ -1212,7 +1226,8 @@ Causes and checks:
   `centralManagerDidUpdateState` with state `PoweredOff`. On Linux, `hciconfig` will show the
   adapter as `DOWN`. On Windows, check the Bluetooth status in Settings.
 - The hub is already connected to another host.
-- The GATT service UUID filter is too restrictive. Try a scan with no filter to confirm the
+- The GATT service UUID filter is too restrictive — some devices (e.g. the SBrick) do not
+  advertise their service UUID at all. Try a scan with no filter to confirm the
   device is visible at all:
 
   ```java

@@ -56,9 +56,11 @@ class SBrickIT {
     /**
      * Verifies that at least one SBrick device is visible over BLE.
      *
-     * <p>Scans using the SBrick Remote Control Service UUID filter and waits
-     * up to {@link HardwareTestConfig#SCAN_TIMEOUT_SECONDS} seconds.
-     * Prints discovered device IDs so you can populate
+     * <p>SBricks do not advertise the Remote Control service UUID, so the scan
+     * runs without a service filter and keeps only advertisements carrying the
+     * Vengit Limited manufacturer ID ({@code 0x0198}). Waits up to
+     * {@link HardwareTestConfig#SCAN_TIMEOUT_SECONDS} seconds and prints the
+     * discovered device IDs so you can populate
      * {@link HardwareTestConfig#SBRICK_DEVICE_ID}.
      */
     @Test
@@ -66,7 +68,10 @@ class SBrickIT {
         final var found = new CopyOnWriteArrayList<BleDevice>();
         final var latch = new CountDownLatch(1);
 
-        scanner.startScan(SBrickProtocolConstants.REMOTE_CONTROL_SERVICE_UUID, device -> {
+        scanner.startScan(null, device -> {
+            if (!isSBrickAdvertisement(device.manufacturerData())) {
+                return;
+            }
             found.add(device);
             System.out.println("[SBrickIT] Discovered: id=" + device.id()
                     + " name=" + device.name()
@@ -85,6 +90,20 @@ class SBrickIT {
     }
 
     /**
+     * Tells whether manufacturer data starts with the Vengit Limited company ID
+     * ({@code 0x0198}, little-endian).
+     *
+     * @param data manufacturer data as reported by the scanner; may be {@code null}
+     * @return {@code true} for an SBrick advertisement
+     */
+    private static boolean isSBrickAdvertisement(final byte[] data) {
+        return data != null
+                && data.length >= 2
+                && ((data[0] & 0xFF) | (data[1] & 0xFF) << 8)
+                        == SBrickProtocolConstants.MANUFACTURER_ID;
+    }
+
+    /**
      * Verifies that a connection to the configured SBrick can be established.
      *
      * <p>Requires {@link HardwareTestConfig#SBRICK_DEVICE_ID} to be set.
@@ -98,7 +117,7 @@ class SBrickIT {
         final var latch = new CountDownLatch(1);
         final var devices = new CopyOnWriteArrayList<BleDevice>();
 
-        scanner.startScan(SBrickProtocolConstants.REMOTE_CONTROL_SERVICE_UUID, device -> {
+        scanner.startScan(null, device -> {
             if (targetId.equals(device.id())) {
                 devices.add(device);
                 latch.countDown();
@@ -139,7 +158,7 @@ class SBrickIT {
         final var latch = new CountDownLatch(1);
         final var devices = new CopyOnWriteArrayList<BleDevice>();
 
-        scanner.startScan(SBrickProtocolConstants.REMOTE_CONTROL_SERVICE_UUID, device -> {
+        scanner.startScan(null, device -> {
             if (targetId.equals(device.id())) {
                 devices.add(device);
                 latch.countDown();
@@ -200,7 +219,7 @@ class SBrickIT {
         final var latch = new CountDownLatch(1);
         final var devices = new CopyOnWriteArrayList<BleDevice>();
 
-        scanner.startScan(SBrickProtocolConstants.REMOTE_CONTROL_SERVICE_UUID, device -> {
+        scanner.startScan(null, device -> {
             if (targetId.equals(device.id())) {
                 devices.add(device);
                 latch.countDown();

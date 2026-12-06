@@ -40,7 +40,13 @@ public final class SBrickProtocolConstants {
     // GATT Service UUIDs
     // =========================================================================
 
-    /** UUID of the SBrick Remote Control GATT service. */
+    /**
+     * UUID of the SBrick Remote Control GATT service.
+     *
+     * <p>This service is <em>not</em> listed in the SBrick advertisement, so it
+     * cannot be used as a scan filter: identify SBricks by
+     * {@link #MANUFACTURER_ID} instead.
+     */
     public static final String REMOTE_CONTROL_SERVICE_UUID =
             "4dc591b0-857c-41de-b5f1-15abda665b0c";
 

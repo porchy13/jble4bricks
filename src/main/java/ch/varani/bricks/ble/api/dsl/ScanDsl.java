@@ -48,6 +48,18 @@ public final class ScanDsl {
     /** Default maximum number of devices to collect (no limit by default). */
     private static final int NO_LIMIT = 0;
 
+    /** Index of the company identifier LSB in the manufacturer data payload. */
+    private static final int MANUFACTURER_ID_IDX_LSB = 0;
+
+    /** Index of the company identifier MSB in the manufacturer data payload. */
+    private static final int MANUFACTURER_ID_IDX_MSB = 1;
+
+    /** Length in bytes of the company identifier that starts the manufacturer data. */
+    private static final int MANUFACTURER_ID_LENGTH = 2;
+
+    /** Mask that converts a signed byte to its unsigned value. */
+    private static final int BYTE_MASK = 0xFF;
+
     private final BleScanner scanner;
 
     @Nullable
@@ -111,16 +123,23 @@ public final class ScanDsl {
     }
 
     /**
-     * Restricts the scan to peripherals advertising the SBrick Remote Control
-     * GATT service.
+     * Restricts the scan to SBrick and SBrick Plus controllers.
      *
-     * <p>Sets the service UUID filter to
-     * {@link SBrickProtocolConstants#REMOTE_CONTROL_SERVICE_UUID}.
+     * <p>SBricks do <em>not</em> include the Remote Control service UUID
+     * ({@value SBrickProtocolConstants#REMOTE_CONTROL_SERVICE_UUID}) in their
+     * advertisement: they only advertise manufacturer-specific data carrying the
+     * Vengit Limited company ID ({@link SBrickProtocolConstants#MANUFACTURER_ID}).
+     * An OS-level service UUID filter would therefore hide every SBrick, so this
+     * method clears the service UUID filter and adds a device filter that
+     * accepts only advertisements whose manufacturer data starts with that
+     * company ID (little-endian).
      *
      * @return this builder for chaining
      */
     public @NonNull ScanDsl forSBricks() {
-        this.serviceUuidFilter = SBrickProtocolConstants.REMOTE_CONTROL_SERVICE_UUID;
+        this.serviceUuidFilter = null;
+        this.deviceFilter = andFilter(deviceFilter,
+                d -> matchesManufacturerId(d, SBrickProtocolConstants.MANUFACTURER_ID));
         return this;
     }
 
@@ -260,6 +279,27 @@ public final class ScanDsl {
 
     /**
      * Returns {@code true} if the manufacturer-specific advertisement payload
+     * of {@code device} starts with the given 16-bit company identifier, encoded
+     * little-endian as in the Manufacturer Specific Data AD structure.
+     *
+     * @param device         the device whose manufacturer data should be inspected
+     * @param manufacturerId the expected company identifier (e.g. {@code 0x0198})
+     * @return {@code true} if the device advertises that company identifier
+     */
+    private static boolean matchesManufacturerId(
+            final @NonNull BleDevice device,
+            final int manufacturerId) {
+        final byte[] data = device.manufacturerData();
+        if (data.length < MANUFACTURER_ID_LENGTH) {
+            return false;
+        }
+        final int id = (data[MANUFACTURER_ID_IDX_LSB] & BYTE_MASK)
+                | (data[MANUFACTURER_ID_IDX_MSB] & BYTE_MASK) << Byte.SIZE;
+        return id == manufacturerId;
+    }
+
+    /**
+     * Returns {@code true} if the manufacturer-specific advertisement payload
      * of {@code device} indicates it is a LEGO hub of the specified type.
      *
      * @param device the device whose manufacturer data should be inspected
@@ -392,7 +432,8 @@ public final class ScanDsl {
      * Callback invoked by the scanner for each discovered peripheral.
      *
      * <p>Applies the device filter, appends matching devices to the collection
-     * list, and completes {@code done} once enough devices have been found.
+     * list (each device identifier at most once), and completes {@code done}
+     * once enough devices have been found.
      *
      * @param device  the discovered peripheral
      * @param devices the shared accumulator list (guarded by its own monitor)
@@ -419,7 +460,11 @@ public final class ScanDsl {
         }
         LOG.fine(() -> "Device accepted by filter: " + device.id());
         synchronized (devices) {
-            if (devices.size() < maxDevices) {
+            /* Platforms report a device again for every advertisement it sends:
+             * collect each device only once. */
+            final boolean alreadyCollected = devices.stream()
+                    .anyMatch(d -> d.id().equals(device.id()));
+            if (!alreadyCollected && devices.size() < maxDevices) {
                 devices.add(device);
             }
             if (devices.size() >= maxDevices) {
