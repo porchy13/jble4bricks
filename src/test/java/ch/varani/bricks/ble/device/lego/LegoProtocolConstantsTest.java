@@ -90,7 +90,7 @@ class LegoProtocolConstantsTest {
             () -> assertEquals(0x40, LegoProtocolConstants.DEVICE_BOOST_HUB),
             () -> assertEquals(0x41, LegoProtocolConstants.DEVICE_2PORT_HUB),
             () -> assertEquals(0x42, LegoProtocolConstants.DEVICE_2PORT_HANDSET),
-            () -> assertEquals(0x50, LegoProtocolConstants.DEVICE_TECHNIC_HUB),
+            () -> assertEquals(0x80, LegoProtocolConstants.DEVICE_TECHNIC_HUB),
             () -> assertEquals(0x60, LegoProtocolConstants.DEVICE_MARIO_HUB)
         );
     }

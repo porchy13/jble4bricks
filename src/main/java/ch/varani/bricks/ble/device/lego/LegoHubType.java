@@ -70,8 +70,8 @@ public enum LegoHubType {
     HANDSET_2PORT(LegoProtocolConstants.DEVICE_2PORT_HANDSET),
 
     /**
-     * Technic Hub (4-Port Hub, item no. 88012) — System Type 2
-     * ({@code SSS=010}), Device Number 16 ({@code DDDDD=10000}).
+     * Technic Hub (4-Port Hub, item no. 88012) — System Type 4
+     * ({@code SSS=100}), Device Number 0 ({@code DDDDD=00000}), i.e. {@code 0x80}.
      *
      * <p>Corresponds to {@link LegoProtocolConstants#DEVICE_TECHNIC_HUB}.
      */

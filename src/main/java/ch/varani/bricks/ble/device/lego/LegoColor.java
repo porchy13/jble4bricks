@@ -97,7 +97,12 @@ public enum LegoColor {
     WHITE(LegoProtocolConstants.COLOR_WHITE),
 
     /**
-     * None / LED off — colour index {@code 255}.
+     * None — colour index {@code 255}: "no colour", as reported for instance by
+     * colour sensors when nothing is detected.
+     *
+     * <p>This is not a valid hub LED colour: the City Hub and the Technic Hub
+     * ignore it and keep their current colour. Use {@link #BLACK} to switch the
+     * hub LED off.
      *
      * <p>Corresponds to {@link LegoProtocolConstants#COLOR_NONE}.
      */

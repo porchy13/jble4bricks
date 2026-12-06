@@ -691,8 +691,17 @@ public final class LegoProtocolConstants {
     /** Device: 2-Port Handset (SSS=010, DDDDD=00010). */
     public static final int DEVICE_2PORT_HANDSET = 0x42;
 
-    /** Device: Technic Hub / 4-Port Hub (SSS=010, DDDDD=10000). */
-    public static final int DEVICE_TECHNIC_HUB = 0x50;
+    /**
+     * Device: Technic Hub / 4-Port Hub, item no. 88012 (SSS=100, DDDDD=00000).
+     *
+     * <p>Value verified on a real Technic Hub, whose advertisement carries
+     * {@code 0x80} at index {@link #MANUFACTURER_DATA_IDX_SYSTEM_TYPE}. It matches
+     * {@link #BLE_MFR_ID_TECHNIC_MEDIUM_HUB}.
+     *
+     * <p>Reference: nathankellenicki/node-poweredup — src/consts.ts
+     * {@code BLEManufacturerData.TECHNIC_MEDIUM_HUB}.
+     */
+    public static final int DEVICE_TECHNIC_HUB = 0x80;
 
     /** Device: Mario Hub (SSS=011, DDDDD=00000). */
     public static final int DEVICE_MARIO_HUB = 0x60;
@@ -724,12 +733,8 @@ public final class LegoProtocolConstants {
     /**
      * BLE manufacturer data ID for the Technic Medium (Control+) Hub ({@code 128} = {@code 0x80}).
      *
-     * <p>Note: this value differs from {@link #DEVICE_TECHNIC_HUB} ({@code 0x50}).
-     * {@link #DEVICE_TECHNIC_HUB} encodes the LWP3 System Type + Device Number byte
-     * as defined in the official LEGO BLE Wireless Protocol 3.0 specification.
-     * This constant is the numeric hub-model identifier reported in the advertisement
-     * payload as catalogued by node-poweredup and may be used in a different byte
-     * position or protocol layer.
+     * <p>This is the System Type + Device Number byte of the advertisement, the same
+     * value as {@link #DEVICE_TECHNIC_HUB}.
      */
     public static final int BLE_MFR_ID_TECHNIC_MEDIUM_HUB = 128;
 
@@ -1015,7 +1020,10 @@ public final class LegoProtocolConstants {
     /** LED colour: White ({@code 10}). */
     public static final int COLOR_WHITE = 10;
 
-    /** LED colour: None / off ({@code 255}). */
+    /**
+     * Colour: None ({@code 255}), "no colour". Ignored by the hub LEDs: use
+     * {@link #COLOR_BLACK} to switch them off.
+     */
     public static final int COLOR_NONE = 255;
 
     // =========================================================================

@@ -16,9 +16,13 @@ import ch.varani.bricks.ble.api.BleDevice;
 import ch.varani.bricks.ble.api.BleException;
 import ch.varani.bricks.ble.api.BleScanner;
 import ch.varani.bricks.ble.api.BleScannerFactory;
+import ch.varani.bricks.ble.api.dsl.BrickDsl;
+import ch.varani.bricks.ble.api.dsl.DeviceDsl;
+import ch.varani.bricks.ble.device.lego.LegoHubType;
 import ch.varani.bricks.ble.device.lego.LegoProtocolConstants;
 
 import static org.junit.jupiter.api.Assertions.assertAll;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -84,6 +88,32 @@ class LegoHubIT {
                 + HardwareTestConfig.SCAN_TIMEOUT_SECONDS + " seconds. "
                 + "Ensure the hub is powered on and within BLE range.");
         assertFalse(found.isEmpty(), "Device list must not be empty after discovery");
+    }
+
+    /**
+     * Verifies that the {@code forLegoHubType(TECHNIC_HUB)} scan filter finds the
+     * configured Technic Hub, i.e. that {@link LegoHubType#TECHNIC_HUB} matches the
+     * System Type byte the hub really advertises.
+     *
+     * <p>Requires {@link HardwareTestConfig#TECHNIC_HUB_ID} to be set.
+     */
+    @Test
+    void scan_technicHubTypeFilter_findsConfiguredHub() throws Exception {
+        Assumptions.assumeTrue(HardwareTestConfig.TECHNIC_HUB_ID != null,
+                "HardwareTestConfig.TECHNIC_HUB_ID is not set — skipping");
+
+        scanner.close();
+        scanner = null;
+        try (BrickDsl dsl = BrickDsl.open()) {
+            final DeviceDsl hub = dsl.scan()
+                    .forLegoHubType(LegoHubType.TECHNIC_HUB)
+                    .withDeviceId(HardwareTestConfig.TECHNIC_HUB_ID)
+                    .timeoutSeconds(HardwareTestConfig.SCAN_TIMEOUT_SECONDS)
+                    .first();
+            System.out.println("[LegoHubIT] Technic Hub found: id=" + hub.id() + " name=" + hub.name());
+            assertEquals(HardwareTestConfig.TECHNIC_HUB_ID, hub.id(),
+                    "The Technic Hub type filter must find the configured hub");
+        }
     }
 
     /**

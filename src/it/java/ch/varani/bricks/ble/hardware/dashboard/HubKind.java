@@ -30,17 +30,32 @@ enum HubKind {
         }
     },
 
-    /** LEGO Powered Up hub speaking LWP3 (City, Technic, Boost…). */
-    LEGO_HUB("Hub LEGO Powered Up", HardwareTestConfig.CITY_HUB_ID) {
+    /** LEGO Technic Hub (88012), four external ports A–D. */
+    TECHNIC_HUB("Hub LEGO Technic", HardwareTestConfig.TECHNIC_HUB_ID) {
         @Override
         boolean matches(final BleDevice device) {
-            final int systemType = legoSystemType(device);
-            return systemType >= 0 && systemType != LegoProtocolConstants.DEVICE_WEDO2_HUB;
+            return legoSystemType(device) == LegoProtocolConstants.DEVICE_TECHNIC_HUB;
         }
 
         @Override
         HubSession createSession(final String id, final String name, final DashboardContext context) {
-            return new LegoHubSession(id, name, context);
+            return new LegoHubSession(this, id, name, context, TECHNIC_PORTS);
+        }
+    },
+
+    /** Other LEGO Powered Up hubs speaking LWP3 (City, Boost…), two external ports expected. */
+    LEGO_HUB("Hub LEGO Powered Up", HardwareTestConfig.CITY_HUB_ID) {
+        @Override
+        boolean matches(final BleDevice device) {
+            final int systemType = legoSystemType(device);
+            return systemType >= 0
+                    && systemType != LegoProtocolConstants.DEVICE_WEDO2_HUB
+                    && systemType != LegoProtocolConstants.DEVICE_TECHNIC_HUB;
+        }
+
+        @Override
+        HubSession createSession(final String id, final String name, final DashboardContext context) {
+            return new LegoHubSession(this, id, name, context, CITY_PORTS);
         }
     },
 
@@ -62,6 +77,20 @@ enum HubKind {
      * used because the hub often advertises without manufacturer data.
      */
     private static final String WEDO2_NAME_PREFIX = "LPF2 Smart Hub";
+
+    /** Ports shown before a City Hub reports them. */
+    private static final int[] CITY_PORTS = {
+        LegoProtocolConstants.CITY_HUB_PORT_A,
+        LegoProtocolConstants.CITY_HUB_PORT_B,
+    };
+
+    /** Ports shown before a Technic Hub reports them. */
+    private static final int[] TECHNIC_PORTS = {
+        LegoProtocolConstants.TECHNIC_HUB_PORT_A,
+        LegoProtocolConstants.TECHNIC_HUB_PORT_B,
+        LegoProtocolConstants.TECHNIC_HUB_PORT_C,
+        LegoProtocolConstants.TECHNIC_HUB_PORT_D,
+    };
 
     private final String label;
     private final String configuredId;
