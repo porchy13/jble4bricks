@@ -25,7 +25,8 @@
  *   org.bluez.GattService1              — (discovery only, via GetManagedObjects)
  *   org.bluez.GattCharacteristic1       — ReadValue, WriteValue,
  *                                         StartNotify, StopNotify
- *   org.freedesktop.DBus.Properties     — PropertiesChanged (notifications)
+ *   org.freedesktop.DBus.Properties     — PropertiesChanged (notifications and
+ *                                         device advertisements), GetAll
  */
 
 #include "BleBridge.h"
@@ -72,6 +73,7 @@ typedef struct BleContext {
     gboolean         initError;      /* Set to TRUE if bus connection failed            */
     gboolean         scanning;       /* Whether StartDiscovery was called               */
     guint            ifaceAddedSub;  /* D-Bus signal subscription ID                    */
+    guint            devPropsSub;    /* PropertiesChanged on Device1 while scanning     */
 } BleContext;
 
 /**
@@ -594,7 +596,8 @@ static void report_device(BleContext *ctx,
 
 /**
  * Walks the BlueZ object tree via GetManagedObjects and reports every
- * org.bluez.Device1 object that is already known to BlueZ.
+ * org.bluez.Device1 object that is already known to BlueZ and currently
+ * seen by a discovery (RSSI property present).
  *
  * Must be called from the GLib main-loop thread.
  *
@@ -633,7 +636,20 @@ static void emit_cached_devices(BleContext *ctx) {
         GVariant *dev_props = g_variant_lookup_value(
                 iface_dict, BLUEZ_DEVICE_IFACE, G_VARIANT_TYPE("a{sv}"));
         if (dev_props != NULL) {
-            report_device(ctx, obj_path, dev_props);
+            /*
+             * BlueZ keeps every device it has ever seen in its object tree,
+             * including devices that are now switched off.  The RSSI property
+             * is only present while the device is being seen by an ongoing
+             * discovery (BlueZ invalidates it when discovery stops), so only
+             * those cached devices are reported here.  The others are reported
+             * by on_device_properties_changed when they advertise again.
+             */
+            GVariant *rssi_v = g_variant_lookup_value(dev_props, "RSSI",
+                    G_VARIANT_TYPE_INT16);
+            if (rssi_v != NULL) {
+                report_device(ctx, obj_path, dev_props);
+                g_variant_unref(rssi_v);
+            }
             g_variant_unref(dev_props);
         }
         g_variant_unref(iface_dict);
@@ -695,6 +711,90 @@ static void on_interfaces_added(GDBusConnection  *connection,
 
     g_variant_unref(path_v);
     g_variant_unref(ifaces_dict);
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
+   PropertiesChanged on Device1 — advertisements of already-known devices
+   ────────────────────────────────────────────────────────────────────────── */
+
+/**
+ * Callback invoked by GDBus when the properties of an org.bluez.Device1
+ * object change while scanning.
+ *
+ * BlueZ emits InterfacesAdded only for devices that are new to its object
+ * tree.  When a device it already knows advertises again, it updates the
+ * RSSI and/or ManufacturerData properties of the existing object instead.
+ * This handler reports such a device by reading all its Device1 properties
+ * (org.freedesktop.DBus.Properties.GetAll) and calling report_device().
+ *
+ * Runs on the GLib main-loop thread.
+ *
+ * D-Bus signal: org.freedesktop.DBus.Properties.PropertiesChanged
+ * Sender:       org.bluez
+ * arg0:         org.bluez.Device1
+ * Signal body:  (sa{sv}as)  interface, changed_props, invalidated
+ *
+ * @param connection     D-Bus connection used for the GetAll call
+ * @param sender_name    sender bus name (unused)
+ * @param object_path    D-Bus object path of the device
+ * @param interface_name interface (unused)
+ * @param signal_name    signal name (unused)
+ * @param parameters     GVariant tuple (sa{sv}as)
+ * @param user_data      pointer to BleContext
+ */
+static void on_device_properties_changed(GDBusConnection  *connection,
+                                         const gchar      *sender_name,
+                                         const gchar      *object_path,
+                                         const gchar      *interface_name,
+                                         const gchar      *signal_name,
+                                         GVariant         *parameters,
+                                         gpointer          user_data) {
+    (void) sender_name;
+    (void) interface_name;
+    (void) signal_name;
+
+    BleContext *ctx = (BleContext *) user_data;
+    if (!ctx->scanning) {
+        return;
+    }
+
+    GVariant *changed_props = g_variant_get_child_value(parameters, 1);
+    GVariant *rssi_v = g_variant_lookup_value(changed_props, "RSSI",
+            G_VARIANT_TYPE_INT16);
+    GVariant *mfr_v  = g_variant_lookup_value(changed_props,
+            "ManufacturerData", NULL);
+    const gboolean advertised = rssi_v != NULL || mfr_v != NULL;
+    if (rssi_v != NULL) { g_variant_unref(rssi_v); }
+    if (mfr_v  != NULL) { g_variant_unref(mfr_v);  }
+    g_variant_unref(changed_props);
+    if (!advertised) {
+        return;
+    }
+
+    GError   *err   = NULL;
+    GVariant *reply = g_dbus_connection_call_sync(
+            connection,
+            BLUEZ_BUS_NAME,
+            object_path,
+            DBUS_PROPS_IFACE,
+            "GetAll",
+            g_variant_new("(s)", BLUEZ_DEVICE_IFACE),
+            G_VARIANT_TYPE("(a{sv})"),
+            G_DBUS_CALL_FLAGS_NONE,
+            -1,
+            NULL,
+            &err);
+    if (err != NULL) {
+        fprintf(stderr, "[BLE] on_device_properties_changed: GetAll(%s) failed: %s\n",
+                object_path, err->message);
+        g_error_free(err);
+        return;
+    }
+
+    GVariant *dev_props = g_variant_get_child_value(reply, 0);
+    report_device(ctx, object_path, dev_props);
+    g_variant_unref(dev_props);
+    g_variant_unref(reply);
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -774,6 +874,18 @@ static gboolean do_start_scan(gpointer user_data) {
             ctx,
             NULL);
 
+    ctx->devPropsSub = g_dbus_connection_signal_subscribe(
+            ctx->bus,
+            BLUEZ_BUS_NAME,
+            DBUS_PROPS_IFACE,
+            "PropertiesChanged",
+            NULL,
+            BLUEZ_DEVICE_IFACE,
+            G_DBUS_SIGNAL_FLAGS_NONE,
+            on_device_properties_changed,
+            ctx,
+            NULL);
+
     GError *err = NULL;
     g_dbus_connection_call_sync(
             ctx->bus, BLUEZ_BUS_NAME, BLUEZ_ADAPTER_PATH,
@@ -808,6 +920,10 @@ static gboolean do_stop_scan(gpointer user_data) {
     if (ctx->ifaceAddedSub != 0) {
         g_dbus_connection_signal_unsubscribe(ctx->bus, ctx->ifaceAddedSub);
         ctx->ifaceAddedSub = 0;
+    }
+    if (ctx->devPropsSub != 0) {
+        g_dbus_connection_signal_unsubscribe(ctx->bus, ctx->devPropsSub);
+        ctx->devPropsSub = 0;
     }
 
     GError *err = NULL;
@@ -1616,6 +1732,18 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeSetNotify(
    JNI — nativeDestroy
    ────────────────────────────────────────────────────────────────────────── */
 
+/**
+ * Quits the GLib main loop.  Dispatched on the loop thread through
+ * g_main_context_invoke_full() by nativeDestroy.
+ *
+ * @param user_data the GMainLoop to quit
+ * @return G_SOURCE_REMOVE (one-shot)
+ */
+static gboolean quit_main_loop(gpointer user_data) {
+    g_main_loop_quit((GMainLoop *) user_data);
+    return G_SOURCE_REMOVE;
+}
+
 JNIEXPORT void JNICALL
 Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeDestroy(
         JNIEnv *env, jobject obj, jlong ctxPtr) {
@@ -1624,8 +1752,19 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeDestroy(
     BleContext *ctx = (BleContext *) (intptr_t) ctxPtr;
     if (ctx == NULL) { return; }
 
-    /* Stop the GLib main loop — unblocks run_main_loop() */
-    g_main_loop_quit(ctx->loop);
+    /*
+     * Stop the GLib main loop — unblocks run_main_loop().
+     *
+     * The quit is queued on the loop's own context instead of calling
+     * g_main_loop_quit() from this thread: run_main_loop() signals initDone
+     * just before entering g_main_loop_run(), and g_main_loop_run() resets the
+     * loop's running flag when it starts.  A direct quit issued in that window
+     * (a scanner closed right after being created) would be lost and
+     * g_thread_join() below would block forever.  A queued source is only
+     * dispatched once the loop is iterating, so it cannot be lost.
+     */
+    g_main_context_invoke_full(ctx->mainCtx, G_PRIORITY_HIGH,
+            quit_main_loop, ctx->loop, NULL);
 
     /* Wait for the loop thread to exit */
     g_thread_join(ctx->loopThread);
@@ -1634,6 +1773,10 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeDestroy(
     if (ctx->ifaceAddedSub != 0) {
         g_dbus_connection_signal_unsubscribe(ctx->bus, ctx->ifaceAddedSub);
         ctx->ifaceAddedSub = 0;
+    }
+    if (ctx->devPropsSub != 0) {
+        g_dbus_connection_signal_unsubscribe(ctx->bus, ctx->devPropsSub);
+        ctx->devPropsSub = 0;
     }
 
     /* Release D-Bus connection */
