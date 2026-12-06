@@ -372,6 +372,22 @@ static const CharEntry *lookup_char_entry(BleConnectionContext *conn,
     return (const CharEntry *) g_hash_table_lookup(conn->charPaths, &key);
 }
 
+/**
+ * Throws a ch.varani.bricks.ble.api.BleException in the calling Java thread.
+ * The JNI function must return right after calling this.
+ *
+ * JNI: FindClass + ThrowNew.
+ */
+static void throw_ble_exception(JNIEnv *env, const gchar *message) {
+    fprintf(stderr, "[BLE] %s\n", message);
+    jclass cls = (*env)->FindClass(env, "ch/varani/bricks/ble/api/BleException");
+    if (cls != NULL) {
+        (*env)->ThrowNew(env, cls, message);
+        (*env)->DeleteLocalRef(env, cls);
+    }
+    /* If FindClass failed, a NoClassDefFoundError is already pending. */
+}
+
 /* ──────────────────────────────────────────────────────────────────────────
    PropertiesChanged signal handler — GATT notifications
    ────────────────────────────────────────────────────────────────────────── */
@@ -1064,6 +1080,7 @@ typedef struct WriteData {
     gchar                *charPath;              /* heap copy; freed here */
     gboolean              supportsWriteCommand;  /* from CharEntry at call site */
     GVariant             *payload;               /* floating → consumed by call */
+    gchar                *error;                 /* BlueZ error message, or NULL */
 } WriteData;
 
 static gboolean do_write(gpointer user_data) {
@@ -1100,7 +1117,7 @@ static gboolean do_write(gpointer user_data) {
             g_variant_new("(@ay@a{sv})", d->payload, opts),
             NULL, G_DBUS_CALL_FLAGS_NONE, -1, NULL, &err);
     if (err != NULL) {
-        fprintf(stderr, "[BLE] WriteValue (%s) on %s failed: %s\n",
+        d->error = g_strdup_printf("WriteValue (%s) on %s failed: %s",
                 write_type, d->charPath, err->message);
         g_error_free(err);
     }
@@ -1116,6 +1133,7 @@ typedef struct ReadData {
     BleConnectionContext *conn;
     gchar                *charPath;   /* heap copy; freed here */
     GByteArray           *result;     /* heap-allocated; caller frees        */
+    gchar                *error;      /* BlueZ error message, or NULL        */
 } ReadData;
 
 static gboolean do_read(gpointer user_data) {
@@ -1140,6 +1158,7 @@ static gboolean do_read(gpointer user_data) {
             G_DBUS_CALL_FLAGS_NONE, -1, NULL, &err);
 
     if (err != NULL) {
+        d->error = g_strdup_printf("ReadValue on %s failed: %s", d->charPath, err->message);
         g_error_free(err);
         d->result = NULL;
     } else {
@@ -1426,7 +1445,11 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithoutResp
     (void) obj;
 
     BleConnectionContext *conn = (BleConnectionContext *) (intptr_t) connectionPtr;
-    if (conn == NULL || data == NULL) { return; }
+    if (conn == NULL || data == NULL) {
+        throw_ble_exception(env, conn == NULL ? "WriteValue: connection is closed"
+                                              : "WriteValue: no data");
+        return;
+    }
 
     const char *svc_uuid  = (*env)->GetStringUTFChars(env, serviceUuid, NULL);
     const char *char_uuid = (*env)->GetStringUTFChars(env, characteristicUuid, NULL);
@@ -1444,7 +1467,10 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithoutResp
     (*env)->ReleaseStringUTFChars(env, serviceUuid,        svc_uuid);
     (*env)->ReleaseStringUTFChars(env, characteristicUuid, char_uuid);
 
-    if (entry == NULL) { return; }
+    if (entry == NULL) {
+        throw_ble_exception(env, "WriteValue: characteristic not found");
+        return;
+    }
 
     jsize  len   = (*env)->GetArrayLength(env, data);
     jbyte *bytes = (*env)->GetByteArrayElements(env, data, NULL);
@@ -1452,12 +1478,17 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithoutResp
             bytes, (gsize) len, sizeof(guint8));
     (*env)->ReleaseByteArrayElements(env, data, bytes, JNI_ABORT);
 
-    WriteData wd = { conn, g_strdup(entry->dbuspath), entry->supportsWriteCommand, payload };
+    WriteData wd = { conn, g_strdup(entry->dbuspath), entry->supportsWriteCommand, payload, NULL };
     InvokeEnv inv;
     invoke_env_init(&inv, &wd);
     g_main_context_invoke_full(conn->ctx->mainCtx, G_PRIORITY_DEFAULT,
             do_write, &inv, NULL);
     invoke_env_wait(&inv);
+
+    if (wd.error != NULL) {
+        throw_ble_exception(env, wd.error);
+        g_free(wd.error);
+    }
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
@@ -1471,7 +1502,10 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeReadCharacterist
     (void) obj;
 
     BleConnectionContext *conn = (BleConnectionContext *) (intptr_t) connectionPtr;
-    if (conn == NULL) { return NULL; }
+    if (conn == NULL) {
+        throw_ble_exception(env, "ReadValue: connection is closed");
+        return NULL;
+    }
 
     const char *svc_uuid  = (*env)->GetStringUTFChars(env, serviceUuid, NULL);
     const char *char_uuid = (*env)->GetStringUTFChars(env, characteristicUuid, NULL);
@@ -1489,15 +1523,23 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeReadCharacterist
     (*env)->ReleaseStringUTFChars(env, serviceUuid,        svc_uuid);
     (*env)->ReleaseStringUTFChars(env, characteristicUuid, char_uuid);
 
-    if (entry == NULL) { return NULL; }
+    if (entry == NULL) {
+        throw_ble_exception(env, "ReadValue: characteristic not found");
+        return NULL;
+    }
 
-    ReadData rd = { conn, g_strdup(entry->dbuspath), NULL };
+    ReadData rd = { conn, g_strdup(entry->dbuspath), NULL, NULL };
     InvokeEnv inv;
     invoke_env_init(&inv, &rd);
     g_main_context_invoke_full(conn->ctx->mainCtx, G_PRIORITY_DEFAULT,
             do_read, &inv, NULL);
     invoke_env_wait(&inv);
 
+    if (rd.error != NULL) {
+        throw_ble_exception(env, rd.error);
+        g_free(rd.error);
+        return NULL;
+    }
     if (rd.result == NULL) { return NULL; }
 
     jbyteArray result = (*env)->NewByteArray(env, (jsize) rd.result->len);

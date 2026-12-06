@@ -3,6 +3,8 @@ package ch.varani.bricks.ble.impl.linux;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
+import ch.varani.bricks.ble.api.BleException;
+
 /**
  * Abstraction over the BlueZ D-Bus JNI calls made by {@link LinuxBleScanner}.
  *
@@ -138,12 +140,15 @@ interface LinuxNativeBridge {
      * @param serviceUuid        GATT service UUID string
      * @param characteristicUuid GATT characteristic UUID string
      * @param data               bytes to write
+     * @throws BleException if the characteristic is unknown, the connection is
+     *                      closed, or BlueZ rejects the write (the message
+     *                      carries the D-Bus error)
      */
     void writeWithoutResponse(
             long connectionPtr,
             @NonNull String serviceUuid,
             @NonNull String characteristicUuid,
-            byte[] data);
+            byte[] data) throws BleException;
 
     /**
      * Reads the current value of a GATT characteristic via
@@ -156,12 +161,15 @@ interface LinuxNativeBridge {
      * @param connectionPtr      opaque pointer to the {@code BleConnectionContext}
      * @param serviceUuid        GATT service UUID string
      * @param characteristicUuid GATT characteristic UUID string
-     * @return the characteristic value bytes, or {@code null} on failure
+     * @return the characteristic value bytes
+     * @throws BleException if the characteristic is unknown, the connection is
+     *                      closed, or BlueZ rejects the read (the message
+     *                      carries the D-Bus error)
      */
     byte[] readCharacteristic(
             long connectionPtr,
             @NonNull String serviceUuid,
-            @NonNull String characteristicUuid);
+            @NonNull String characteristicUuid) throws BleException;
 
     /**
      * Enables or disables GATT notifications by calling

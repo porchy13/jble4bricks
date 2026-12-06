@@ -2,6 +2,7 @@ package ch.varani.bricks.ble.impl.linux;
 
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.Flow.Publisher;
 import java.util.concurrent.Flow.Subscriber;
@@ -167,9 +168,14 @@ final class LinuxBleConnection implements BleConnection {
         }
         LOG.fine(() -> "Write: chr=" + characteristicUuid + " svc=" + serviceUuid
                 + " len=" + data.length + " bytes");
-        return CompletableFuture.runAsync(() ->
+        return CompletableFuture.runAsync(() -> {
+            try {
                 scanner.writeWithoutResponseNative(connectionPtr, serviceUuid,
-                        characteristicUuid, data));
+                        characteristicUuid, data);
+            } catch (BleException e) {
+                throw new CompletionException(e);
+            }
+        });
     }
 
     /**
@@ -230,8 +236,13 @@ final class LinuxBleConnection implements BleConnection {
         }
         LOG.fine(() -> "Read: chr=" + characteristicUuid + " svc=" + serviceUuid);
         final long ptr = connectionPtr;
-        return CompletableFuture.supplyAsync(() ->
-                scanner.readCharacteristicNative(ptr, serviceUuid, characteristicUuid));
+        return CompletableFuture.supplyAsync(() -> {
+            try {
+                return scanner.readCharacteristicNative(ptr, serviceUuid, characteristicUuid);
+            } catch (BleException e) {
+                throw new CompletionException(e);
+            }
+        });
     }
 
     /**

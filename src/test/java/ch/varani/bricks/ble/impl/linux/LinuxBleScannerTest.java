@@ -251,14 +251,14 @@ class LinuxBleScannerTest {
     }
 
     @Test
-    void writeWithoutResponseNative_delegatesToBridge() {
+    void writeWithoutResponseNative_delegatesToBridge() throws BleException {
         final byte[] data = {0x01, 0x02};
         scanner.writeWithoutResponseNative(CONN_PTR, "svc", "chr", data);
         verify(bridge).writeWithoutResponse(CONN_PTR, "svc", "chr", data);
     }
 
     @Test
-    void readCharacteristicNative_bridgeReturnsBytes_returnsSameBytes() {
+    void readCharacteristicNative_bridgeReturnsBytes_returnsSameBytes() throws BleException {
         final byte[] expected = {0x03, 0x04};
         when(bridge.readCharacteristic(CONN_PTR, "svc", "chr")).thenReturn(expected);
 
@@ -267,7 +267,7 @@ class LinuxBleScannerTest {
     }
 
     @Test
-    void readCharacteristicNative_bridgeReturnsNull_returnsEmptyArray() {
+    void readCharacteristicNative_bridgeReturnsNull_returnsEmptyArray() throws BleException {
         when(bridge.readCharacteristic(CONN_PTR, "svc", "chr")).thenReturn(null);
 
         final byte[] result = scanner.readCharacteristicNative(CONN_PTR, "svc", "chr");
@@ -275,6 +275,16 @@ class LinuxBleScannerTest {
             () -> assertNotNull(result),
             () -> assertEquals(0, result.length)
         );
+    }
+
+    @Test
+    void writeWithoutResponseNative_bridgeThrows_propagatesBleException() throws BleException {
+        final byte[] data = {0x01};
+        doThrow(new BleException("WriteValue failed")).when(bridge)
+                .writeWithoutResponse(CONN_PTR, "svc", "chr", data);
+
+        assertThrows(BleException.class,
+                () -> scanner.writeWithoutResponseNative(CONN_PTR, "svc", "chr", data));
     }
 
     @Test

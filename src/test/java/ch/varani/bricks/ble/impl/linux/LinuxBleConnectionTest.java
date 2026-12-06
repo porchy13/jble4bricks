@@ -127,6 +127,18 @@ class LinuxBleConnectionTest {
     }
 
     @Test
+    void writeWithoutResponse_blueZRejectsWrite_failsWithBleException() throws BleException {
+        final byte[] data = {0x01};
+        final BleException rejected = new BleException("WriteValue (request) failed: Not permitted");
+        doThrow(rejected).when(bridge).writeWithoutResponse(CONN_PTR, SVC, CHR, data);
+
+        final CompletableFuture<Void> future = connection.writeWithoutResponse(SVC, CHR, data);
+
+        final ExecutionException error = assertThrows(ExecutionException.class, future::get);
+        assertSame(rejected, error.getCause());
+    }
+
+    @Test
     void writeWithoutResponse_afterDisconnect_throwsIllegalStateException() throws Exception {
         connection.disconnect().get();
 
@@ -161,6 +173,17 @@ class LinuxBleConnectionTest {
             () -> assertInstanceOf(BleException.class, error.getCause()),
             () -> verify(bridge, never()).readCharacteristic(anyLong(), any(), any())
         );
+    }
+
+    @Test
+    void read_blueZRejectsRead_failsWithBleException() throws BleException {
+        final BleException rejected = new BleException("ReadValue failed: Not permitted");
+        when(bridge.readCharacteristic(CONN_PTR, SVC, CHR)).thenThrow(rejected);
+
+        final CompletableFuture<byte[]> future = connection.read(SVC, CHR);
+
+        final ExecutionException error = assertThrows(ExecutionException.class, future::get);
+        assertSame(rejected, error.getCause());
     }
 
     @Test

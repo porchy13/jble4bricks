@@ -146,6 +146,9 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeHasCharacteristi
  * @param serviceUuid        jstring GATT service UUID
  * @param characteristicUuid jstring GATT characteristic UUID
  * @param data               jbyteArray payload to write
+ *
+ * Throws ch.varani.bricks.ble.api.BleException when the connection is closed,
+ * the characteristic is unknown, or WriteValue returns a D-Bus error.
  */
 JNIEXPORT void JNICALL
 Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithoutResponse(
@@ -164,6 +167,9 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithoutResp
  * @param serviceUuid        jstring GATT service UUID
  * @param characteristicUuid jstring GATT characteristic UUID
  * @return jbyteArray containing the characteristic value, or NULL on failure
+ *
+ * Throws ch.varani.bricks.ble.api.BleException when the connection is closed,
+ * the characteristic is unknown, or ReadValue returns a D-Bus error.
  */
 JNIEXPORT jbyteArray JNICALL
 Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeReadCharacteristic(

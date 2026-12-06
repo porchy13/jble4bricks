@@ -15,6 +15,7 @@ import static org.mockito.Mockito.when;
 
 import org.junit.jupiter.api.Test;
 
+import ch.varani.bricks.ble.api.BleException;
 import ch.varani.bricks.ble.util.NativeLibraryLoader;
 
 /**
@@ -37,7 +38,7 @@ class LinuxJniNativeBridgeTest {
      * for each delegating call site.
      */
     @Test
-    void allMethods_delegateToNative_coveredByMock() {
+    void allMethods_delegateToNative_coveredByMock() throws BleException {
         try (var loaderMock = mockStatic(NativeLibraryLoader.class);
              var bridgeMock = mockConstruction(LinuxJniNativeBridge.class, (mock, ctx) -> {
                  when(mock.init(any())).thenReturn(CTX_PTR);

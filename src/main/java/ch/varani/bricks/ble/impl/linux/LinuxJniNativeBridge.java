@@ -3,6 +3,8 @@ package ch.varani.bricks.ble.impl.linux;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
+import ch.varani.bricks.ble.api.BleException;
+
 /**
  * Production implementation of {@link LinuxNativeBridge} that delegates every
  * operation to the corresponding JNI {@code native} method in
@@ -148,7 +150,7 @@ final class LinuxJniNativeBridge implements LinuxNativeBridge {
             final long connectionPtr,
             final @NonNull String serviceUuid,
             final @NonNull String characteristicUuid,
-            final byte[] data) {
+            final byte[] data) throws BleException {
         nativeWriteWithoutResponse(connectionPtr, serviceUuid, characteristicUuid, data);
     }
 
@@ -164,7 +166,7 @@ final class LinuxJniNativeBridge implements LinuxNativeBridge {
     public byte[] readCharacteristic(
             final long connectionPtr,
             final @NonNull String serviceUuid,
-            final @NonNull String characteristicUuid) {
+            final @NonNull String characteristicUuid) throws BleException {
         return nativeReadCharacteristic(connectionPtr, serviceUuid, characteristicUuid);
     }
 
@@ -309,9 +311,11 @@ final class LinuxJniNativeBridge implements LinuxNativeBridge {
      * @param serviceUuid        GATT service UUID
      * @param characteristicUuid GATT characteristic UUID
      * @param data               bytes to write
+     * @throws BleException thrown by the native code when the write fails
      */
     private native void nativeWriteWithoutResponse(
-            long connectionPtr, String serviceUuid, String characteristicUuid, byte[] data);
+            long connectionPtr, String serviceUuid, String characteristicUuid, byte[] data)
+            throws BleException;
 
     /**
      * Reads the value of a GATT characteristic via
@@ -324,10 +328,12 @@ final class LinuxJniNativeBridge implements LinuxNativeBridge {
      * @param connectionPtr      opaque pointer to the {@code BleConnectionContext}
      * @param serviceUuid        GATT service UUID
      * @param characteristicUuid GATT characteristic UUID
-     * @return the value bytes, or {@code null} on failure
+     * @return the value bytes
+     * @throws BleException thrown by the native code when the read fails
      */
     private native byte[] nativeReadCharacteristic(
-            long connectionPtr, String serviceUuid, String characteristicUuid);
+            long connectionPtr, String serviceUuid, String characteristicUuid)
+            throws BleException;
 
     /**
      * Enables or disables GATT notifications via
