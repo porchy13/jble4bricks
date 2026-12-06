@@ -244,6 +244,13 @@ class LinuxBleScannerTest {
     }
 
     @Test
+    void hasCharacteristicNative_bridgeReturnsTrue_returnsTrue() {
+        when(bridge.hasCharacteristic(CONN_PTR, "svc", "chr")).thenReturn(true);
+
+        assertTrue(scanner.hasCharacteristicNative(CONN_PTR, "svc", "chr"));
+    }
+
+    @Test
     void writeWithoutResponseNative_delegatesToBridge() {
         final byte[] data = {0x01, 0x02};
         scanner.writeWithoutResponseNative(CONN_PTR, "svc", "chr", data);

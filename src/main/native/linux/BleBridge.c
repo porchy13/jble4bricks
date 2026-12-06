@@ -1383,6 +1383,39 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeDisconnect(
 }
 
 /* ──────────────────────────────────────────────────────────────────────────
+   JNI — nativeHasCharacteristic
+   ────────────────────────────────────────────────────────────────────────── */
+
+JNIEXPORT jboolean JNICALL
+Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeHasCharacteristic(
+        JNIEnv *env, jobject obj, jlong connectionPtr,
+        jstring serviceUuid, jstring characteristicUuid) {
+    (void) obj;
+
+    BleConnectionContext *conn = (BleConnectionContext *) (intptr_t) connectionPtr;
+    if (conn == NULL || serviceUuid == NULL || characteristicUuid == NULL) { return JNI_FALSE; }
+
+    const char *svc_uuid  = (*env)->GetStringUTFChars(env, serviceUuid, NULL);
+    const char *char_uuid = (*env)->GetStringUTFChars(env, characteristicUuid, NULL);
+    if (svc_uuid == NULL || char_uuid == NULL) {
+        if (svc_uuid  != NULL) { (*env)->ReleaseStringUTFChars(env, serviceUuid,  svc_uuid);  }
+        if (char_uuid != NULL) { (*env)->ReleaseStringUTFChars(env, characteristicUuid, char_uuid); }
+        return JNI_FALSE;
+    }
+
+    gchar *svc_lower  = g_utf8_strdown(svc_uuid,  -1);
+    gchar *char_lower = g_utf8_strdown(char_uuid, -1);
+    const CharEntry *entry = lookup_char_entry(conn, svc_lower, char_lower);
+    g_free(svc_lower);
+    g_free(char_lower);
+    (*env)->ReleaseStringUTFChars(env, serviceUuid,        svc_uuid);
+    (*env)->ReleaseStringUTFChars(env, characteristicUuid, char_uuid);
+
+    /* The Java side reports a missing characteristic with a BleException. */
+    return entry != NULL ? JNI_TRUE : JNI_FALSE;
+}
+
+/* ──────────────────────────────────────────────────────────────────────────
    JNI — nativeWriteWithoutResponse
    ────────────────────────────────────────────────────────────────────────── */
 

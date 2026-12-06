@@ -150,7 +150,9 @@ final class LinuxBleConnection implements BleConnection {
      * <p>Delegates to
      * {@link LinuxBleScanner#writeWithoutResponseNative(long, String, String, byte[])}
      * which calls {@code org.bluez.GattCharacteristic1.WriteValue} with the
-     * {@code write-without-response} option.
+     * {@code write-without-response} option. The future completes exceptionally
+     * with a {@link BleException} if the device has no such characteristic in
+     * that service.
      */
     @Override
     public @NonNull CompletableFuture<Void> writeWithoutResponse(
@@ -159,6 +161,10 @@ final class LinuxBleConnection implements BleConnection {
             final byte[] data) {
 
         checkOpen();
+        final BleException missing = missingCharacteristic(serviceUuid, characteristicUuid);
+        if (missing != null) {
+            return CompletableFuture.failedFuture(missing);
+        }
         LOG.fine(() -> "Write: chr=" + characteristicUuid + " svc=" + serviceUuid
                 + " len=" + data.length + " bytes");
         return CompletableFuture.runAsync(() ->
@@ -175,6 +181,10 @@ final class LinuxBleConnection implements BleConnection {
      * notifications have not yet been enabled on the native side they are
      * enabled here via
      * {@code org.bluez.GattCharacteristic1.StartNotify}.
+     *
+     * <p>If the device has no such characteristic in that service, the
+     * returned publisher is not cached and signals a {@link BleException}
+     * through {@link Subscriber#onError(Throwable)} to its subscribers.
      */
     @Override
     public @NonNull Publisher<byte[]> notifications(
@@ -182,6 +192,12 @@ final class LinuxBleConnection implements BleConnection {
             final @NonNull String characteristicUuid) {
 
         checkOpen();
+        final BleException missing = missingCharacteristic(serviceUuid, characteristicUuid);
+        if (missing != null) {
+            final SubmissionPublisher<byte[]> failed = new SubmissionPublisher<>();
+            failed.closeExceptionally(missing);
+            return failed;
+        }
         final CharacteristicKey key = new CharacteristicKey(serviceUuid, characteristicUuid);
         return notificationPublishers.computeIfAbsent(key, k -> {
             LOG.fine(() -> "Enabling notifications: chr=" + characteristicUuid
@@ -198,7 +214,9 @@ final class LinuxBleConnection implements BleConnection {
      * <p>Calls
      * {@link LinuxBleScanner#readCharacteristicNative(long, String, String)}
      * which invokes {@code org.bluez.GattCharacteristic1.ReadValue} over D-Bus
-     * and blocks until the peripheral delivers the value.
+     * and blocks until the peripheral delivers the value. The future completes
+     * exceptionally with a {@link BleException} if the device has no such
+     * characteristic in that service.
      */
     @Override
     public @NonNull CompletableFuture<byte[]> read(
@@ -206,6 +224,10 @@ final class LinuxBleConnection implements BleConnection {
             final @NonNull String characteristicUuid) {
 
         checkOpen();
+        final BleException missing = missingCharacteristic(serviceUuid, characteristicUuid);
+        if (missing != null) {
+            return CompletableFuture.failedFuture(missing);
+        }
         LOG.fine(() -> "Read: chr=" + characteristicUuid + " svc=" + serviceUuid);
         final long ptr = connectionPtr;
         return CompletableFuture.supplyAsync(() ->
@@ -300,6 +322,27 @@ final class LinuxBleConnection implements BleConnection {
         if (!open.get()) {
             throw new IllegalStateException("BLE connection is already closed");
         }
+    }
+
+    /**
+     * Checks that the device exposes a characteristic. BlueZ silently drops
+     * operations on an unknown {@code (service, characteristic)} pair, so the
+     * check is made before the operation.
+     *
+     * @param serviceUuid        GATT service UUID
+     * @param characteristicUuid GATT characteristic UUID
+     * @return the exception to report, or {@code null} if the characteristic exists
+     */
+    private BleException missingCharacteristic(
+            final @NonNull String serviceUuid,
+            final @NonNull String characteristicUuid) {
+        if (scanner.hasCharacteristicNative(connectionPtr, serviceUuid, characteristicUuid)) {
+            return null;
+        }
+        final String message = "Characteristic " + characteristicUuid
+                + " not found in service " + serviceUuid;
+        LOG.warning(() -> message);
+        return new BleException(message);
     }
 
     /**

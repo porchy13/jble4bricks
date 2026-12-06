@@ -107,6 +107,25 @@ interface LinuxNativeBridge {
     void disconnect(long ctxPtr, long connectionPtr);
 
     /**
+     * Tells whether the connected device exposes a GATT characteristic in the
+     * given service, by looking it up in the table of
+     * {@code org.bluez.GattCharacteristic1} objects built at connection time.
+     *
+     * <p>Corresponds to
+     * {@code Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeHasCharacteristic}
+     * in {@code BleBridge.c}.
+     *
+     * @param connectionPtr      opaque pointer to the {@code BleConnectionContext}
+     * @param serviceUuid        GATT service UUID string
+     * @param characteristicUuid GATT characteristic UUID string
+     * @return {@code true} if the characteristic exists in that service
+     */
+    boolean hasCharacteristic(
+            long connectionPtr,
+            @NonNull String serviceUuid,
+            @NonNull String characteristicUuid);
+
+    /**
      * Writes bytes to a GATT characteristic via
      * {@code org.bluez.GattCharacteristic1.WriteValue} with the
      * {@code write-without-response} option.

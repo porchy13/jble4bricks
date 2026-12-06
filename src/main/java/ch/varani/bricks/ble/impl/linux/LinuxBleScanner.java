@@ -275,6 +275,22 @@ public final class LinuxBleScanner implements BleScanner, LinuxBleNativeCallback
     }
 
     /**
+     * Tells whether the connected device exposes a GATT characteristic in the
+     * given service.
+     *
+     * @param connectionPtr      pointer to the native {@code BleConnectionContext}
+     * @param serviceUuid        GATT service UUID string
+     * @param characteristicUuid GATT characteristic UUID string
+     * @return {@code true} if the characteristic exists in that service
+     */
+    boolean hasCharacteristicNative(
+            final long connectionPtr,
+            final @NonNull String serviceUuid,
+            final @NonNull String characteristicUuid) {
+        return bridge.hasCharacteristic(connectionPtr, serviceUuid, characteristicUuid);
+    }
+
+    /**
      * Writes bytes to a GATT characteristic without requesting an ATT
      * response.
      *

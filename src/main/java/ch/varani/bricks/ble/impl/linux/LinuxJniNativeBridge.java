@@ -122,6 +122,22 @@ final class LinuxJniNativeBridge implements LinuxNativeBridge {
      * {@inheritDoc}
      *
      * <p>Delegates to
+     * {@code Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeHasCharacteristic}
+     * in {@code BleBridge.c}, which looks the pair up in the table of
+     * {@code org.bluez.GattCharacteristic1} object paths.
+     */
+    @Override
+    public boolean hasCharacteristic(
+            final long connectionPtr,
+            final @NonNull String serviceUuid,
+            final @NonNull String characteristicUuid) {
+        return nativeHasCharacteristic(connectionPtr, serviceUuid, characteristicUuid);
+    }
+
+    /**
+     * {@inheritDoc}
+     *
+     * <p>Delegates to
      * {@code Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeWriteWithoutResponse}
      * in {@code BleBridge.c}, which calls
      * {@code org.bluez.GattCharacteristic1.WriteValue} with the
@@ -264,6 +280,22 @@ final class LinuxJniNativeBridge implements LinuxNativeBridge {
      * @param connectionPtr opaque pointer to the {@code BleConnectionContext}
      */
     private native void nativeDisconnect(long ctxPtr, long connectionPtr);
+
+    /**
+     * Tells whether a GATT characteristic exists in the given service of the
+     * connected device.
+     *
+     * <p>Native function:
+     * {@code Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeHasCharacteristic}
+     * in {@code BleBridge.c}.
+     *
+     * @param connectionPtr      opaque pointer to the {@code BleConnectionContext}
+     * @param serviceUuid        GATT service UUID
+     * @param characteristicUuid GATT characteristic UUID
+     * @return {@code true} if the characteristic exists in that service
+     */
+    private native boolean nativeHasCharacteristic(
+            long connectionPtr, String serviceUuid, String characteristicUuid);
 
     /**
      * Writes bytes to a GATT characteristic without response via

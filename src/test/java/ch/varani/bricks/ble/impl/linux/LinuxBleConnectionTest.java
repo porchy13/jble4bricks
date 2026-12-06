@@ -4,17 +4,26 @@ import static org.awaitility.Awaitility.await;
 import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow.Publisher;
 import java.util.concurrent.Flow.Subscriber;
 import java.util.concurrent.Flow.Subscription;
@@ -57,6 +66,8 @@ class LinuxBleConnectionTest {
         device     = new LinuxBleDevice(
                 "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF", "TestDev", -55, new byte[0], scanner);
         connection = new LinuxBleConnection(CONN_PTR, CTX_PTR, scanner, device);
+        // Every characteristic exists unless a test says otherwise; not all tests reach the check.
+        lenient().when(bridge.hasCharacteristic(CONN_PTR, SVC, CHR)).thenReturn(true);
     }
 
     /* ─────────────────────────────────────────────────────────────────────────
@@ -102,6 +113,20 @@ class LinuxBleConnectionTest {
     }
 
     @Test
+    void writeWithoutResponse_unknownCharacteristic_failsWithBleExceptionWithoutWriting() {
+        when(bridge.hasCharacteristic(CONN_PTR, SVC, CHR)).thenReturn(false);
+
+        final CompletableFuture<Void> future = connection.writeWithoutResponse(SVC, CHR, new byte[]{0x01});
+
+        final ExecutionException error = assertThrows(ExecutionException.class, future::get);
+        assertAll(
+            () -> assertInstanceOf(BleException.class, error.getCause()),
+            () -> assertTrue(error.getCause().getMessage().contains(CHR)),
+            () -> verify(bridge, never()).writeWithoutResponse(anyLong(), any(), any(), any())
+        );
+    }
+
+    @Test
     void writeWithoutResponse_afterDisconnect_throwsIllegalStateException() throws Exception {
         connection.disconnect().get();
 
@@ -126,6 +151,19 @@ class LinuxBleConnectionTest {
     }
 
     @Test
+    void read_unknownCharacteristic_failsWithBleExceptionWithoutReading() {
+        when(bridge.hasCharacteristic(CONN_PTR, SVC, CHR)).thenReturn(false);
+
+        final CompletableFuture<byte[]> future = connection.read(SVC, CHR);
+
+        final ExecutionException error = assertThrows(ExecutionException.class, future::get);
+        assertAll(
+            () -> assertInstanceOf(BleException.class, error.getCause()),
+            () -> verify(bridge, never()).readCharacteristic(anyLong(), any(), any())
+        );
+    }
+
+    @Test
     void read_afterDisconnect_throwsIllegalStateException() throws Exception {
         connection.disconnect().get();
 
@@ -147,6 +185,39 @@ class LinuxBleConnectionTest {
         final Publisher<byte[]> p1 = connection.notifications(SVC, CHR);
         final Publisher<byte[]> p2 = connection.notifications(SVC, CHR);
         assertSame(p1, p2);
+    }
+
+    @Test
+    void notifications_unknownCharacteristic_signalsBleExceptionAndIsNotCached() {
+        when(bridge.hasCharacteristic(CONN_PTR, SVC, CHR)).thenReturn(false);
+        final AtomicReference<Throwable> error = new AtomicReference<>();
+
+        final Publisher<byte[]> first = connection.notifications(SVC, CHR);
+        first.subscribe(new Subscriber<byte[]>() {
+            @Override
+            public void onSubscribe(final Subscription s) {
+                s.request(1);
+            }
+
+            @Override
+            public void onNext(final byte[] item) { /* not expected */ }
+
+            @Override
+            public void onError(final Throwable t) {
+                error.set(t);
+            }
+
+            @Override
+            public void onComplete() { /* not expected */ }
+        });
+        await().atMost(Duration.ofSeconds(2)).until(() -> error.get() != null);
+        final Publisher<byte[]> second = connection.notifications(SVC, CHR);
+
+        assertAll(
+            () -> assertInstanceOf(BleException.class, error.get()),
+            () -> assertNotSame(first, second),
+            () -> verify(bridge, never()).setNotify(anyLong(), any(), any(), anyBoolean())
+        );
     }
 
     @Test

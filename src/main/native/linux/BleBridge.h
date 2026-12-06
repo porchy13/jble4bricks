@@ -115,6 +115,25 @@ Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeDisconnect(
         JNIEnv *env, jobject obj, jlong ctxPtr, jlong connectionPtr);
 
 /**
+ * Tells whether the connected device exposes a GATT characteristic, by
+ * looking up the (service, characteristic) pair in the table of
+ * org.bluez.GattCharacteristic1 objects built at connection time.
+ *
+ * Corresponds to LinuxJniNativeBridge.nativeHasCharacteristic().
+ *
+ * @param env                JNI environment pointer
+ * @param obj                instance of LinuxJniNativeBridge (unused)
+ * @param connectionPtr      opaque pointer to BleConnectionContext
+ * @param serviceUuid        jstring GATT service UUID
+ * @param characteristicUuid jstring GATT characteristic UUID
+ * @return JNI_TRUE if the characteristic exists in that service
+ */
+JNIEXPORT jboolean JNICALL
+Java_ch_varani_bricks_ble_impl_linux_LinuxJniNativeBridge_nativeHasCharacteristic(
+        JNIEnv *env, jobject obj, jlong connectionPtr,
+        jstring serviceUuid, jstring characteristicUuid);
+
+/**
  * Writes bytes to a GATT characteristic via
  * org.bluez.GattCharacteristic1.WriteValue with the write-without-response
  * option.
