@@ -1292,6 +1292,26 @@ public final class LegoProtocolConstants {
     public static final int BRAKING_STYLE_BRAKE = 127;
 
     // =========================================================================
+    // Use Profile flag of the motor commands
+    // =========================================================================
+    //
+    // Reference: nathankellenicki/node-poweredup (MIT) — https://github.com/nathankellenicki/node-poweredup
+
+    /** Use Profile flag: ignore the acceleration and deceleration ramps ({@code 0}). */
+    public static final int USE_PROFILE_OFF = 0;
+
+    /**
+     * Use Profile flag: apply the ramps set with {@link #MOTOR_CMD_SET_ACC_TIME} and
+     * {@link #MOTOR_CMD_SET_DEC_TIME} ({@code 1}).
+     *
+     * <p><b>Discrepancy:</b> the LEGO specification only defines 0 (do not use) and
+     * 1 (use profile). node-poweredup ({@code src/devices/tachomotor.ts useProfile()})
+     * treats the field as a bit mask, 1 = acceleration and 2 = deceleration, and sends 3
+     * to apply both. This constant follows the LEGO specification.
+     */
+    public static final int USE_PROFILE_ON = 1;
+
+    // =========================================================================
     // Error Codes (LWP3 §3.12 — Generic Error Messages)
     // =========================================================================
     //

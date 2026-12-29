@@ -313,6 +313,14 @@ class LegoProtocolConstantsTest {
     }
 
     @Test
+    void useProfileFlags_haveExpectedValues() {
+        assertAll(
+            () -> assertEquals(0, LegoProtocolConstants.USE_PROFILE_OFF),
+            () -> assertEquals(1, LegoProtocolConstants.USE_PROFILE_ON)
+        );
+    }
+
+    @Test
     void ioDeviceTypeConstants_haveExpectedValues() {
         assertAll(
             () -> assertEquals(0,  LegoProtocolConstants.DEVICE_TYPE_UNKNOWN),

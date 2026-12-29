@@ -442,6 +442,7 @@ Used to control motors and other output devices:
 Key motor sub-commands:
 - `0x05` — SetAccTime (acceleration time)
 - `0x06` — SetDecTime (deceleration time)
+  - Both ramps are ignored unless the movement command sets its Use Profile flag (DSL: `withRamps()`).
 - `0x07` — StartSpeed (power, max speed, end state, profile)
 - `0x08` — StartSpeed2 (two synchronized motors)
 - `0x09` — StartSpeedForTime (duration-limited)

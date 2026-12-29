@@ -1011,15 +1011,52 @@ public final class LegoDsl {
         private final LegoDsl parent;
         private final int portId;
 
+        /** Use Profile flag sent with the movement commands. */
+        private final int useProfile;
+
         /**
-         * Creates a {@code MotorBuilder} for the given port.
+         * Creates a {@code MotorBuilder} for the given port, whose movement commands
+         * ignore the ramps.
          *
          * @param parent the owning {@link LegoDsl}; must not be {@code null}
          * @param portId the port identifier byte
          */
         MotorBuilder(@NonNull LegoDsl parent, int portId) {
+            this(parent, portId, LegoProtocolConstants.USE_PROFILE_OFF);
+        }
+
+        /**
+         * Creates a {@code MotorBuilder} with an explicit Use Profile flag.
+         *
+         * @param parent     the owning {@link LegoDsl}; must not be {@code null}
+         * @param portId     the port identifier byte
+         * @param useProfile the Use Profile flag sent with the movement commands
+         */
+        private MotorBuilder(@NonNull LegoDsl parent, int portId, int useProfile) {
             this.parent = parent;
             this.portId = portId;
+            this.useProfile = useProfile;
+        }
+
+        /**
+         * Returns a builder for the same port whose movement commands
+         * ({@code startSpeed}, {@code startSpeedForTime}, {@code startSpeedForDegrees}
+         * and {@code gotoPosition}) apply the ramps set with {@link #setAccTime(int)} and
+         * {@link #setDecTime(int)}. Without it, the hub ignores the ramps.
+         *
+         * <p>This builder is left unchanged. The flag sent is
+         * {@link LegoProtocolConstants#USE_PROFILE_ON}.
+         *
+         * <p>Usage example:
+         * <pre>{@code
+         * dsl.motor(0x00).setAccTime(500).get();
+         * dsl.motor(0x00).withRamps().startSpeed(80).get();
+         * }</pre>
+         *
+         * @return a new builder that applies the ramps; never {@code null}
+         */
+        public @NonNull MotorBuilder withRamps() {
+            return new MotorBuilder(parent, portId, LegoProtocolConstants.USE_PROFILE_ON);
         }
 
         /**
@@ -1036,7 +1073,7 @@ public final class LegoDsl {
                     LegoProtocolConstants.MOTOR_CMD_START_SPEED,
                     (byte) speed,
                     (byte) maxPower,
-                    (byte) 0x00);   // end state: float
+                    (byte) useProfile);
         }
 
         /**
@@ -1086,7 +1123,7 @@ public final class LegoDsl {
                     (byte) speed,
                     (byte) maxPower,
                     (byte) endState,
-                    (byte) 0x00);   // use acceleration profile
+                    (byte) useProfile);
         }
 
         /**
@@ -1128,7 +1165,7 @@ public final class LegoDsl {
                     (byte) speed,
                     (byte) maxPower,
                     (byte) endState,
-                    (byte) 0x00);   // use acceleration profile
+                    (byte) useProfile);
         }
 
         /**
@@ -1175,7 +1212,7 @@ public final class LegoDsl {
                     (byte) speed,
                     (byte) maxPower,
                     (byte) endState,
-                    (byte) 0x00);   // use profile
+                    (byte) useProfile);
         }
 
         /**
@@ -1352,7 +1389,8 @@ public final class LegoDsl {
         }
 
         /**
-         * Sends a {@code SetAccTime} command ({@code 0x05}).
+         * Sends a {@code SetAccTime} command ({@code 0x05}). Only movement commands sent
+         * through {@link #withRamps()} apply this ramp.
          *
          * @param timeMs ramp-up time in milliseconds
          * @return a future that completes once the hub has acknowledged the write; never {@code null}
@@ -1368,7 +1406,8 @@ public final class LegoDsl {
         }
 
         /**
-         * Sends a {@code SetDecTime} command ({@code 0x06}).
+         * Sends a {@code SetDecTime} command ({@code 0x06}). Only movement commands sent
+         * through {@link #withRamps()} apply this ramp.
          *
          * @param timeMs ramp-down time in milliseconds
          * @return a future that completes once the hub has acknowledged the write; never {@code null}

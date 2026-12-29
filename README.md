@@ -229,6 +229,9 @@ setDecTime(300).
 
 get();   // 300 ms ramp-down
 
+// The hub only applies these ramps to the movements sent through withRamps()
+lego.motor(0x00).withRamps().startSpeed(80).get();
+
 // Motor commands with explicit end state (FLOAT, HOLD, or BRAKE)
     lego.
 

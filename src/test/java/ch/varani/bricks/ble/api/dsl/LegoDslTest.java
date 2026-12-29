@@ -1148,6 +1148,64 @@ class LegoDslTest {
     }
 
     // =========================================================================
+    // MotorBuilder — withRamps
+    // =========================================================================
+
+    @Test
+    void motor_withRamps_startSpeed_setsUseProfile() {
+        dsl.motor(0x01).withRamps().startSpeed(80);
+
+        final byte[] expected = {
+            0x09, 0x00, (byte) 0x81, 0x01, 0x11, 0x07, 80, 100, 0x01
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void motor_withRamps_startSpeedForTime_setsUseProfile() {
+        dsl.motor(0x01).withRamps().startSpeedForTime(500, 50, 100);
+
+        final byte[] expected = {
+            0x0C, 0x00, (byte) 0x81, 0x01, 0x11, 0x09, (byte) 0xF4, 0x01, 50, 100, 0x7E, 0x01
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void motor_withRamps_startSpeedForDegrees_setsUseProfile() {
+        dsl.motor(0x01).withRamps().startSpeedForDegrees(90, 50, 100);
+
+        final byte[] expected = {
+            0x0E, 0x00, (byte) 0x81, 0x01, 0x11, 0x0B,
+            0x5A, 0x00, 0x00, 0x00, 50, 100, 0x7E, 0x01
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void motor_withRamps_gotoPosition_setsUseProfile() {
+        dsl.motor(0x01).withRamps().gotoPosition(90, 50, 100);
+
+        final byte[] expected = {
+            0x0E, 0x00, (byte) 0x81, 0x01, 0x11, 0x0D,
+            0x5A, 0x00, 0x00, 0x00, 50, 100, 0x7E, 0x01
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void motor_withRamps_leavesOriginalBuilderUnchanged() {
+        final LegoDsl.MotorBuilder motor = dsl.motor(0x01);
+        motor.withRamps();
+        motor.startSpeed(80);
+
+        final byte[] expected = {
+            0x09, 0x00, (byte) 0x81, 0x01, 0x11, 0x07, 80, 100, 0x00
+        };
+        verifyWrite(expected);
+    }
+
+    // =========================================================================
     // Helpers
     // =========================================================================
 
