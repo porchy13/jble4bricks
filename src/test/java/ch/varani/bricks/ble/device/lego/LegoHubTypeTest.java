@@ -12,8 +12,8 @@ import org.junit.jupiter.api.Test;
 class LegoHubTypeTest {
 
     @Test
-    void values_hasSevenConstants() {
-        assertEquals(7, LegoHubType.values().length);
+    void values_hasThirteenConstants() {
+        assertEquals(13, LegoHubType.values().length);
     }
 
     @Test
@@ -66,6 +66,42 @@ class LegoHubTypeTest {
     }
 
     @Test
+    void systemTypeDeviceByte_luigiHub_is0x44() {
+        assertEquals(LegoProtocolConstants.DEVICE_LUIGI_HUB,
+                LegoHubType.LUIGI_HUB.systemTypeDeviceByte());
+    }
+
+    @Test
+    void systemTypeDeviceByte_peachHub_is0x45() {
+        assertEquals(LegoProtocolConstants.DEVICE_PEACH_HUB,
+                LegoHubType.PEACH_HUB.systemTypeDeviceByte());
+    }
+
+    @Test
+    void systemTypeDeviceByte_spikePrimeHub_is0x81() {
+        assertEquals(LegoProtocolConstants.DEVICE_SPIKE_PRIME_HUB,
+                LegoHubType.SPIKE_PRIME_HUB.systemTypeDeviceByte());
+    }
+
+    @Test
+    void systemTypeDeviceByte_mindstormsHub_is0x82() {
+        assertEquals(LegoProtocolConstants.DEVICE_MINDSTORMS_HUB,
+                LegoHubType.MINDSTORMS_HUB.systemTypeDeviceByte());
+    }
+
+    @Test
+    void systemTypeDeviceByte_spikeEssentialHub_is0x83() {
+        assertEquals(LegoProtocolConstants.DEVICE_SPIKE_ESSENTIAL_HUB,
+                LegoHubType.SPIKE_ESSENTIAL_HUB.systemTypeDeviceByte());
+    }
+
+    @Test
+    void systemTypeDeviceByte_technicMoveHub_is0x84() {
+        assertEquals(LegoProtocolConstants.DEVICE_TECHNIC_MOVE_HUB,
+                LegoHubType.TECHNIC_MOVE_HUB.systemTypeDeviceByte());
+    }
+
+    @Test
     void allConstants_systemTypeDeviceBytes_haveExpectedValues() {
         assertAll(
             () -> assertEquals(0x00, LegoHubType.WEDO2_HUB.systemTypeDeviceByte()),
@@ -74,7 +110,13 @@ class LegoHubTypeTest {
             () -> assertEquals(0x41, LegoHubType.CITY_HUB.systemTypeDeviceByte()),
             () -> assertEquals(0x42, LegoHubType.HANDSET_2PORT.systemTypeDeviceByte()),
             () -> assertEquals(0x80, LegoHubType.TECHNIC_HUB.systemTypeDeviceByte()),
-            () -> assertEquals(0x43, LegoHubType.MARIO_HUB.systemTypeDeviceByte())
+            () -> assertEquals(0x43, LegoHubType.MARIO_HUB.systemTypeDeviceByte()),
+            () -> assertEquals(0x44, LegoHubType.LUIGI_HUB.systemTypeDeviceByte()),
+            () -> assertEquals(0x45, LegoHubType.PEACH_HUB.systemTypeDeviceByte()),
+            () -> assertEquals(0x81, LegoHubType.SPIKE_PRIME_HUB.systemTypeDeviceByte()),
+            () -> assertEquals(0x82, LegoHubType.MINDSTORMS_HUB.systemTypeDeviceByte()),
+            () -> assertEquals(0x83, LegoHubType.SPIKE_ESSENTIAL_HUB.systemTypeDeviceByte()),
+            () -> assertEquals(0x84, LegoHubType.TECHNIC_MOVE_HUB.systemTypeDeviceByte())
         );
     }
 

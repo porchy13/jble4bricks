@@ -8,7 +8,9 @@ package ch.varani.bricks.ble.device.lego;
  * when combining with bitwise operations.
  *
  * <p>Reference: <a href="https://lego.github.io/lego-ble-wireless-protocol-docs/">
- * LEGO BLE Wireless Protocol 3.0 specification</a>
+ * LEGO BLE Wireless Protocol 3.0 specification</a>, revision LWP 3.1.00 (2026-12-08).
+ * Definitions marked "Since LWP 3.1.00" may be unknown to hubs running an older
+ * firmware; read {@link #HUB_PROP_LWP_VERSION} to know the version of a hub.
  */
 public final class LegoProtocolConstants {
 
@@ -408,14 +410,52 @@ public final class LegoProtocolConstants {
     /** Firmware Update — Go Into Boot Mode (downstream only). */
     public static final int MSG_FW_UPDATE_GO_BOOT = 0x10;
 
-    /** Firmware Update Lock Memory (downstream only). */
+    /**
+     * Firmware Update Lock Memory (downstream only).
+     *
+     * @deprecated removed from the specification in LWP 3.1.00.
+     */
+    @Deprecated(since = "0.0.1")
     public static final int MSG_FW_UPDATE_LOCK_MEMORY = 0x11;
 
-    /** Firmware Update Lock Status Request (downstream only). */
+    /**
+     * Firmware Update Lock Status Request (downstream only).
+     *
+     * @deprecated removed from the specification in LWP 3.1.00.
+     */
+    @Deprecated(since = "0.0.1")
     public static final int MSG_FW_UPDATE_LOCK_STATUS_REQUEST = 0x12;
 
-    /** Firmware Lock Status notification (upstream only). */
+    /**
+     * Firmware Lock Status notification (upstream only).
+     *
+     * @deprecated removed from the specification in LWP 3.1.00.
+     */
+    @Deprecated(since = "0.0.1")
     public static final int MSG_FW_LOCK_STATUS = 0x13;
+
+    /**
+     * HUB command ({@code 0x18}).
+     *
+     * <p>Reserved by LEGO for special package transfers; the payload format is not
+     * documented. Since LWP 3.1.00.
+     */
+    public static final int MSG_HUB_COMMAND = 0x18;
+
+    /**
+     * Initiate Bluetooth Classic (BTC) discoverable mode ({@code 0x19}).
+     *
+     * <p>Downstream only. Payload: duration in seconds (int32, little-endian);
+     * {@code 0} disables the discoverable mode. Since LWP 3.1.00.
+     */
+    public static final int MSG_INITIATE_BTC_DISCOVERABLE = 0x19;
+
+    /**
+     * Initiate BLE advertising ({@code 0x1A}).
+     *
+     * <p>Downstream only, no payload. Since LWP 3.1.00.
+     */
+    public static final int MSG_INITIATE_BLE_ADVERTISING = 0x1A;
 
     /** Port Information Request (downstream only). */
     public static final int MSG_PORT_INFO_REQUEST = 0x21;
@@ -530,6 +570,86 @@ public final class LegoProtocolConstants {
      */
     public static final int HUB_PROP_HW_NETWORK_FAMILY = 0x0F;
 
+    /**
+     * Hub property: Battery charging status ({@code 0x10}).
+     *
+     * <p>Operations: Request Update, Update. Value: uint8, 0 = charging, 1 = charged.
+     * Since LWP 3.1.00.
+     */
+    public static final int HUB_PROP_BATTERY_CHARGING_STATUS = 0x10;
+
+    /**
+     * Hub property: Battery charge voltage present ({@code 0x11}).
+     *
+     * <p>Operations: Request Update, Update. Value: uint8, 0 = not present, 1 = present.
+     * Since LWP 3.1.00.
+     */
+    public static final int HUB_PROP_BATTERY_CHARGE_VOLTAGE_PRESENT = 0x11;
+
+    /**
+     * Hub property: Speaker volume ({@code 0x12}).
+     *
+     * <p>Operations: Set, Request Update, Update. Value: uint8, 0–100 %.
+     * Since LWP 3.1.00.
+     */
+    public static final int HUB_PROP_SPEAKER_VOLUME = 0x12;
+
+    /**
+     * Hub property: BIM version ({@code 0x13}).
+     *
+     * <p>Operations: Request Update, Update. Value: uint32. Since LWP 3.1.00.
+     */
+    public static final int HUB_PROP_BIM_VERSION = 0x13;
+
+    /**
+     * Hub property: Remaining charge time ({@code 0x14}).
+     *
+     * <p>Operations: Enable/Disable Updates, Request Update, Update. Value: uint32, seconds.
+     * Since LWP 3.1.00.
+     */
+    public static final int HUB_PROP_REMAINING_CHARGE_TIME = 0x14;
+
+    /**
+     * Hub property: Battery temperature ({@code 0x15}).
+     *
+     * <p>Operations: Enable/Disable Updates, Request Update, Update. Value: int16. The
+     * specification gives the unit as milli-degrees Celsius but a range of 0 to 40, which
+     * suggests degrees Celsius: check the unit on the hub. Since LWP 3.1.00.
+     */
+    public static final int HUB_PROP_BATTERY_TEMPERATURE = 0x15;
+
+    /**
+     * Hub property: Charger maximum current ({@code 0x16}).
+     *
+     * <p>Operations: Enable/Disable Updates, Request Update, Update. Value: uint16, 0–3000 mA.
+     * Since LWP 3.1.00.
+     */
+    public static final int HUB_PROP_CHARGER_MAX_CURRENT = 0x16;
+
+    /**
+     * Hub property: Variant ID ({@code 0x17}).
+     *
+     * <p>Distinguishes variations of the same element. Operations: Request Update, Update.
+     * Value: uint8. Since LWP 3.1.00.
+     */
+    public static final int HUB_PROP_VARIANT_ID = 0x17;
+
+    /**
+     * Hub property: Battery voltage in millivolts ({@code 0x18}).
+     *
+     * <p>Unlike {@link #HUB_PROP_BATTERY_VOLTAGE}, which is a percentage. Operations:
+     * Enable/Disable Updates, Request Update, Update. Value: uint16. Since LWP 3.1.00.
+     */
+    public static final int HUB_PROP_BATTERY_VOLTAGE_MV = 0x18;
+
+    /**
+     * Hub property: Battery current in milliamperes ({@code 0x19}).
+     *
+     * <p>Operations: Enable/Disable Updates, Request Update, Update. Value: uint16.
+     * Since LWP 3.1.00.
+     */
+    public static final int HUB_PROP_BATTERY_CURRENT_MA = 0x19;
+
     // =========================================================================
     // Hub Property Operations (LWP3 §3.5.1)
     // =========================================================================
@@ -583,12 +703,22 @@ public final class LegoProtocolConstants {
      */
     public static final int HUB_ACTION_RESET_BUSY_INDICATION = 0x06;
 
+    /** Hub action: Reboot ({@code 0x07}). Since LWP 3.1.00. */
+    public static final int HUB_ACTION_REBOOT = 0x07;
+
+    /** Hub action: Reset (soft reset) ({@code 0x08}). Since LWP 3.1.00. */
+    public static final int HUB_ACTION_SOFT_RESET = 0x08;
+
     /**
      * Hub action: Shutdown ({@code 0x2F}).
      *
      * <p>Downstream only. Instructs the hub to power off immediately without
      * sending an upstream "will switch off" notification.
+     *
+     * @deprecated meant for production use only, and removed from the specification in
+     *             LWP 3.1.00; use {@link #HUB_ACTION_SWITCH_OFF} instead.
      */
+    @Deprecated(since = "0.0.1")
     public static final int HUB_ACTION_SHUTDOWN = 0x2F;
 
     /** Hub action (upstream): hub will switch off. */
@@ -599,6 +729,12 @@ public final class LegoProtocolConstants {
 
     /** Hub action (upstream): hub will go into boot mode. */
     public static final int HUB_ACTION_WILL_GO_BOOT = 0x32;
+
+    /** Hub action (upstream): hub will reboot ({@code 0x34}). Since LWP 3.1.00. */
+    public static final int HUB_ACTION_WILL_REBOOT = 0x34;
+
+    /** Hub action (upstream): hub will reset (soft reset) ({@code 0x35}). Since LWP 3.1.00. */
+    public static final int HUB_ACTION_WILL_SOFT_RESET = 0x35;
 
     // =========================================================================
     // Hub Alert Types (LWP3 §3.7)
@@ -615,6 +751,15 @@ public final class LegoProtocolConstants {
 
     /** Alert type: Over power condition. */
     public static final int HUB_ALERT_OVER_POWER = 0x04;
+
+    /** Alert type: Gyro busy ({@code 0x05}). Since LWP 3.1.00. */
+    public static final int HUB_ALERT_GYRO_BUSY = 0x05;
+
+    /** Alert type: Rechargeable battery bad, broken, missing or damaged ({@code 0x06}). Since LWP 3.1.00. */
+    public static final int HUB_ALERT_BATTERY_FAULT = 0x06;
+
+    /** Alert type: Hub and/or battery temperature too high ({@code 0x07}). Since LWP 3.1.00. */
+    public static final int HUB_ALERT_HIGH_TEMPERATURE = 0x07;
 
     // =========================================================================
     // Alert Operations
@@ -660,17 +805,73 @@ public final class LegoProtocolConstants {
     /** Motor sub-command: StartSpeedForDegrees2. */
     public static final int MOTOR_CMD_START_SPEED_FOR_DEGREES2 = 0x0C;
 
-    /** Motor sub-command: GotoAbsolutePosition. */
-    public static final int MOTOR_CMD_GOTO_ABSOLUTE_POSITION = 0x0D;
+    /**
+     * Motor sub-command: GotoPosition ({@code 0x0D}).
+     *
+     * <p>Named "GotoAbsolutePosition" before LWP 3.1.00. The position refers to the
+     * encoder zero of the motor, not to its absolute angle, unless the encoder was
+     * preset with the absolute position.
+     */
+    public static final int MOTOR_CMD_GOTO_POSITION = 0x0D;
 
-    /** Motor sub-command: GotoAbsolutePosition2. */
-    public static final int MOTOR_CMD_GOTO_ABSOLUTE_POSITION2 = 0x0E;
+    /**
+     * Motor sub-command: GotoPosition for two synchronised motors ({@code 0x0E}).
+     *
+     * <p>Named "GotoAbsolutePosition" before LWP 3.1.00; see
+     * {@link #MOTOR_CMD_GOTO_POSITION}.
+     */
+    public static final int MOTOR_CMD_GOTO_POSITION2 = 0x0E;
+
+    /**
+     * Motor sub-command: GotoAbsolutePosition.
+     *
+     * @deprecated renamed in LWP 3.1.00; use {@link #MOTOR_CMD_GOTO_POSITION} instead.
+     */
+    @Deprecated(since = "0.0.1")
+    public static final int MOTOR_CMD_GOTO_ABSOLUTE_POSITION = MOTOR_CMD_GOTO_POSITION;
+
+    /**
+     * Motor sub-command: GotoAbsolutePosition2.
+     *
+     * @deprecated renamed in LWP 3.1.00; use {@link #MOTOR_CMD_GOTO_POSITION2} instead.
+     */
+    @Deprecated(since = "0.0.1")
+    public static final int MOTOR_CMD_GOTO_ABSOLUTE_POSITION2 = MOTOR_CMD_GOTO_POSITION2;
+
+    /**
+     * Motor sub-command: InvertMotorDirection ({@code 0x15}).
+     *
+     * <p>Parameter: uint8, 0 = normal (default), 1–255 = inverted. Since LWP 3.1.00.
+     */
+    public static final int MOTOR_CMD_INVERT_DIRECTION = 0x15;
 
     /** Motor sub-command: WriteDirect. */
     public static final int MOTOR_CMD_WRITE_DIRECT = 0x50;
 
     /** Motor sub-command: WriteDirectModeData. */
     public static final int MOTOR_CMD_WRITE_DIRECT_MODE_DATA = 0x51;
+
+    /**
+     * Motor sub-command: SetSpeedPIDs ({@code 0x52}).
+     *
+     * <p>Parameters: P, I and D, each uint32 little-endian. Since LWP 3.1.00.
+     */
+    public static final int MOTOR_CMD_SET_SPEED_PIDS = 0x52;
+
+    /**
+     * Motor sub-command: SetPositionPIDs ({@code 0x53}).
+     *
+     * <p>Parameters: P, I and D, each uint32 little-endian. Since LWP 3.1.00.
+     */
+    public static final int MOTOR_CMD_SET_POSITION_PIDS = 0x53;
+
+    /**
+     * Motor sub-command: StallEnableDisable ({@code 0x54}).
+     *
+     * <p>Parameters: port ID (uint8), then state (uint8), 0 = disabled, 1 or more = enabled.
+     * Since LWP 3.1.00.
+     */
+    public static final int MOTOR_CMD_STALL_ENABLE_DISABLE = 0x54;
 
     // =========================================================================
     // System Type and Device Number encoding (manufacturer data byte index MANUFACTURER_DATA_IDX_SYSTEM_TYPE = 3)
@@ -679,7 +880,7 @@ public final class LegoProtocolConstants {
     /** Device: WeDo 2.0 Hub (SSS=000, DDDDD=00000). */
     public static final int DEVICE_WEDO2_HUB = 0x00;
 
-    /** Device: Duplo Train (SSS=001, DDDDD=00000). */
+    /** Device: Duplo Train, 2018 and 2024 models alike (SSS=001, DDDDD=00000). */
     public static final int DEVICE_DUPLO_TRAIN = 0x20;
 
     /** Device: Boost Move Hub (SSS=010, DDDDD=00000). */
@@ -710,6 +911,24 @@ public final class LegoProtocolConstants {
      * "System Type and Device Number". It matches {@link #BLE_MFR_ID_MARIO}.
      */
     public static final int DEVICE_MARIO_HUB = 0x43;
+
+    /** Device: LEGO Luigi, SSS=010, DDDDD=00100 ({@code 0x44}). Since LWP 3.1.00. */
+    public static final int DEVICE_LUIGI_HUB = 0x44;
+
+    /** Device: LEGO Peach, SSS=010, DDDDD=00101 ({@code 0x45}). Since LWP 3.1.00. */
+    public static final int DEVICE_PEACH_HUB = 0x45;
+
+    /** Device: SPIKE Prime Hub, SSS=100, DDDDD=00001 ({@code 0x81}). Since LWP 3.1.00. */
+    public static final int DEVICE_SPIKE_PRIME_HUB = 0x81;
+
+    /** Device: MINDSTORMS Hub, SSS=100, DDDDD=00010 ({@code 0x82}). Since LWP 3.1.00. */
+    public static final int DEVICE_MINDSTORMS_HUB = 0x82;
+
+    /** Device: SPIKE Essential Hub, SSS=100, DDDDD=00011 ({@code 0x83}). Since LWP 3.1.00. */
+    public static final int DEVICE_SPIKE_ESSENTIAL_HUB = 0x83;
+
+    /** Device: Technic Move Hub, SSS=100, DDDDD=00100 ({@code 0x84}). Since LWP 3.1.00. */
+    public static final int DEVICE_TECHNIC_MOVE_HUB = 0x84;
 
     // ── BLE manufacturer data hub-model IDs (node-poweredup BLEManufacturerData) ─
     //
@@ -1174,7 +1393,12 @@ public final class LegoProtocolConstants {
     /** Mode information type: Mapping flags ({@code 0x05}). */
     public static final int MODE_INFO_MAPPING = 0x05;
 
-    /** Mode information type: Used internally ({@code 0x06}). */
+    /**
+     * Mode information type: Used internally ({@code 0x06}).
+     *
+     * @deprecated removed from the specification in LWP 3.1.00.
+     */
+    @Deprecated(since = "0.0.1")
     public static final int MODE_INFO_USED_INTERNALLY = 0x06;
 
     /** Mode information type: Motor bias ({@code 0x07}). */

@@ -292,6 +292,8 @@ constants must be defined as named constants in the appropriate package — neve
 
 Official specification: https://lego.github.io/lego-ble-wireless-protocol-docs/
 
+Current revision: **LWP 3.1.00** (2026-12-08). Older hub firmware may not support its additions.
+
 All constants must live in `ch.varani.bricks.ble.device.lego`.
 
 ### 12.1 Discovery
@@ -311,6 +313,13 @@ All constants must live in `ch.varani.bricks.ble.device.lego`.
 | `010` | `00001` | 2-Port Hub |
 | `010` | `00010` | 2-Port Handset |
 | `010` | `00011` | LEGO Mario |
+| `010` | `00100` | LEGO Luigi |
+| `010` | `00101` | LEGO Peach |
+| `100` | `00000` | Technic Hub |
+| `100` | `00001` | SPIKE Prime |
+| `100` | `00010` | MINDSTORMS |
+| `100` | `00011` | SPIKE Essential |
+| `100` | `00100` | Technic Move Hub |
 
 ### 12.2 GATT Service and Characteristic
 
@@ -344,9 +353,9 @@ Every upstream and downstream message starts with a 3-byte header:
 | `0x05` | Generic Error | Up only |
 | `0x08` | H/W Network Commands | Down + Up |
 | `0x10` | F/W Update — Go Into Boot Mode | Down only |
-| `0x11` | F/W Update Lock Memory | Down only |
-| `0x12` | F/W Update Lock Status Request | Down only |
-| `0x13` | F/W Lock Status | Up only |
+| `0x18` | HUB Command (reserved) | Down + Up |
+| `0x19` | Initiate BTC Discoverable | Down only |
+| `0x1A` | Initiate BLE Advertising | Down only |
 | `0x21` | Port Information Request | Down only |
 | `0x22` | Port Mode Information Request | Down only |
 | `0x41` | Port Input Format Setup (Single) | Down only |
@@ -374,6 +383,16 @@ Every upstream and downstream message starts with a 3-byte header:
 | `0x07` | Battery Type | Request Update, Update |
 | `0x0B` | System Type ID | Request Update, Update |
 | `0x0D` | Primary MAC Address | Request Update, Update |
+| `0x10` | Battery Charging Status | Request Update, Update |
+| `0x11` | Battery Charge Voltage Present | Request Update, Update |
+| `0x12` | Speaker Volume (%) | Set, Request Update, Update |
+| `0x13` | BIM Version | Request Update, Update |
+| `0x14` | Remaining Charge Time (s) | Enable/Disable Update, Request Update, Update |
+| `0x15` | Battery Temperature | Enable/Disable Update, Request Update, Update |
+| `0x16` | Charger Max Current (mA) | Enable/Disable Update, Request Update, Update |
+| `0x17` | Variant ID | Request Update, Update |
+| `0x18` | Battery Voltage (mV) | Enable/Disable Update, Request Update, Update |
+| `0x19` | Battery Current (mA) | Enable/Disable Update, Request Update, Update |
 
 Property Operation codes: `0x01`=Set, `0x02`=Enable Updates, `0x03`=Disable Updates,
 `0x04`=Reset, `0x05`=Request Update, `0x06`=Update (upstream).
@@ -386,9 +405,13 @@ Property Operation codes: `0x01`=Set, `0x02`=Enable Updates, `0x03`=Disable Upda
 | `0x02` | Disconnect |
 | `0x03` | VCC Port Control On |
 | `0x04` | VCC Port Control Off |
+| `0x07` | Reboot |
+| `0x08` | Reset (soft reset) |
 | `0x30` | Hub Will Switch Off (upstream) |
 | `0x31` | Hub Will Disconnect (upstream) |
 | `0x32` | Hub Will Go Into Boot Mode (upstream) |
+| `0x34` | Hub Will Reboot (upstream) |
+| `0x35` | Hub Will Reset (upstream) |
 
 ### 12.7 Hub Alert Types (message type `0x03`)
 
@@ -398,6 +421,9 @@ Property Operation codes: `0x01`=Set, `0x02`=Enable Updates, `0x03`=Disable Upda
 | `0x02` | High Current |
 | `0x03` | Low Signal Strength |
 | `0x04` | Over Power Condition |
+| `0x05` | Gyro Busy |
+| `0x06` | Rechargeable Battery Bad/Broken/Missing/Damaged |
+| `0x07` | Hub and/or Battery Temperature Too High |
 
 Alert Operations: `0x01`=Enable Updates, `0x02`=Disable Updates, `0x03`=Request Update,
 `0x04`=Update (upstream, with 1-byte boolean payload: `0x00`=OK, `0x01`=Alert).
@@ -422,10 +448,14 @@ Key motor sub-commands:
 - `0x0A` — StartSpeedForTime2
 - `0x0B` — StartSpeedForDegrees (angle-limited)
 - `0x0C` — StartSpeedForDegrees2
-- `0x0D` — GotoAbsolutePosition
-- `0x0E` — GotoAbsolutePosition2
+- `0x0D` — GotoPosition (named GotoAbsolutePosition before LWP 3.1.00)
+- `0x0E` — GotoPosition2
+- `0x15` — InvertMotorDirection
 - `0x50` — WriteDirect
 - `0x51` — WriteDirectModeData
+- `0x52` — SetSpeedPIDs
+- `0x53` — SetPositionPIDs
+- `0x54` — StallEnableDisable
 
 ### 12.9 Version Number Encoding
 

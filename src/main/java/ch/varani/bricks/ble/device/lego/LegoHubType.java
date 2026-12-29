@@ -83,7 +83,55 @@ public enum LegoHubType {
      *
      * <p>Corresponds to {@link LegoProtocolConstants#DEVICE_MARIO_HUB}.
      */
-    MARIO_HUB(LegoProtocolConstants.DEVICE_MARIO_HUB);
+    MARIO_HUB(LegoProtocolConstants.DEVICE_MARIO_HUB),
+
+    /**
+     * LEGO Luigi — System Type 2 ({@code SSS=010}), Device Number 4
+     * ({@code DDDDD=00100}), i.e. {@code 0x44}. Listed since LWP 3.1.00.
+     *
+     * <p>Corresponds to {@link LegoProtocolConstants#DEVICE_LUIGI_HUB}.
+     */
+    LUIGI_HUB(LegoProtocolConstants.DEVICE_LUIGI_HUB),
+
+    /**
+     * LEGO Peach — System Type 2 ({@code SSS=010}), Device Number 5
+     * ({@code DDDDD=00101}), i.e. {@code 0x45}. Listed since LWP 3.1.00.
+     *
+     * <p>Corresponds to {@link LegoProtocolConstants#DEVICE_PEACH_HUB}.
+     */
+    PEACH_HUB(LegoProtocolConstants.DEVICE_PEACH_HUB),
+
+    /**
+     * SPIKE Prime Hub — System Type 4 ({@code SSS=100}), Device Number 1
+     * ({@code DDDDD=00001}), i.e. {@code 0x81}. Listed since LWP 3.1.00.
+     *
+     * <p>Corresponds to {@link LegoProtocolConstants#DEVICE_SPIKE_PRIME_HUB}.
+     */
+    SPIKE_PRIME_HUB(LegoProtocolConstants.DEVICE_SPIKE_PRIME_HUB),
+
+    /**
+     * MINDSTORMS Hub — System Type 4 ({@code SSS=100}), Device Number 2
+     * ({@code DDDDD=00010}), i.e. {@code 0x82}. Listed since LWP 3.1.00.
+     *
+     * <p>Corresponds to {@link LegoProtocolConstants#DEVICE_MINDSTORMS_HUB}.
+     */
+    MINDSTORMS_HUB(LegoProtocolConstants.DEVICE_MINDSTORMS_HUB),
+
+    /**
+     * SPIKE Essential Hub — System Type 4 ({@code SSS=100}), Device Number 3
+     * ({@code DDDDD=00011}), i.e. {@code 0x83}. Listed since LWP 3.1.00.
+     *
+     * <p>Corresponds to {@link LegoProtocolConstants#DEVICE_SPIKE_ESSENTIAL_HUB}.
+     */
+    SPIKE_ESSENTIAL_HUB(LegoProtocolConstants.DEVICE_SPIKE_ESSENTIAL_HUB),
+
+    /**
+     * Technic Move Hub — System Type 4 ({@code SSS=100}), Device Number 4
+     * ({@code DDDDD=00100}), i.e. {@code 0x84}. Listed since LWP 3.1.00.
+     *
+     * <p>Corresponds to {@link LegoProtocolConstants#DEVICE_TECHNIC_MOVE_HUB}.
+     */
+    TECHNIC_MOVE_HUB(LegoProtocolConstants.DEVICE_TECHNIC_MOVE_HUB);
 
     /**
      * The raw {@code System Type and Device Number} byte as broadcast in the

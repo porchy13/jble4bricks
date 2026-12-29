@@ -211,9 +211,9 @@ get();  // rotate 360°
 
 motor(0x00).
 
-gotoAbsolutePosition(0,50,100).
+gotoPosition(0,50,100).
 
-get();    // go to position 0
+get();    // go to encoder position 0
     lego.
 
 motor(0x00).
@@ -250,7 +250,7 @@ get();
 
 motor(0x00).
 
-gotoAbsolutePosition(0,50,100,
+gotoPosition(0,50,100,
                      LegoProtocolConstants.BRAKING_STYLE_HOLD).
 
 get();
@@ -323,13 +323,28 @@ hubAction().
 switchOff().
 
 get();
-    lego.
 
-hubAction().
-
-shutdown().
-
-get();                // immediate power-off, no upstream event
+// Added in LWP 3.1.00: a hub with an older firmware may not support these commands.
+// Read its protocol version first with requestLwpVersion().
+lego.requestBatteryChargingStatus().get();       // 0 = charging, 1 = charged
+lego.requestBatteryChargeVoltagePresent().get(); // 0 = no, 1 = yes
+lego.requestRemainingChargeTime().get();         // seconds
+lego.requestChargerMaxCurrent().get();           // mA
+lego.requestBatteryTemperature().get();
+lego.requestBatteryVoltageMillivolts().get();    // requestBatteryVoltage() returns a percentage
+lego.requestBatteryCurrentMilliamps().get();
+lego.requestBimVersion().get();
+lego.requestVariantId().get();
+lego.requestSpeakerVolume().get();
+lego.setSpeakerVolume(50).get();                 // 0–100 %
+lego.motor(0x00).invertDirection(true).get();    // also reverses the reported position
+lego.motor(0x00).setSpeedPid(p, i, d).get();     // unsigned 32-bit gains
+lego.motor(0x00).setPositionPid(p, i, d).get();
+lego.motor(0x00).setStallControl(true).get();
+lego.setClassicDiscoverable(60).get();           // Bluetooth Classic, seconds; 0 disables
+lego.startBleAdvertising().get();
+lego.hubAction().softReset().get();
+lego.hubAction().reboot().get();
 
 // Hub alerts
     lego.
@@ -861,6 +876,12 @@ Available hub types:
 | `HANDSET_2PORT`        | 2-Port Handset                |
 | `TECHNIC_HUB`          | Technic Hub (4-Port Hub)      |
 | `MARIO_HUB`            | Super Mario Hub               |
+| `LUIGI_HUB`            | LEGO Luigi                    |
+| `PEACH_HUB`            | LEGO Peach                    |
+| `SPIKE_PRIME_HUB`      | SPIKE Prime Hub               |
+| `MINDSTORMS_HUB`       | MINDSTORMS Hub                |
+| `SPIKE_ESSENTIAL_HUB`  | SPIKE Essential Hub           |
+| `TECHNIC_MOVE_HUB`     | Technic Move Hub              |
 
 The `forWeDo2()` shortcut is equivalent to `forLegoHubType(LegoHubType.WEDO2_HUB)`:
 

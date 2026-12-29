@@ -78,7 +78,6 @@ class LegoProtocolConstantsTest {
             () -> assertEquals(0x06, LegoProtocolConstants.MOTOR_CMD_SET_DEC_TIME),
             () -> assertEquals(0x07, LegoProtocolConstants.MOTOR_CMD_START_SPEED),
             () -> assertEquals(0x0B, LegoProtocolConstants.MOTOR_CMD_START_SPEED_FOR_DEGREES),
-            () -> assertEquals(0x0D, LegoProtocolConstants.MOTOR_CMD_GOTO_ABSOLUTE_POSITION),
             () -> assertEquals(0x50, LegoProtocolConstants.MOTOR_CMD_WRITE_DIRECT),
             () -> assertEquals(0x51, LegoProtocolConstants.MOTOR_CMD_WRITE_DIRECT_MODE_DATA)
         );
@@ -226,8 +225,90 @@ class LegoProtocolConstantsTest {
     void missingHubActions_haveExpectedValues() {
         assertAll(
             () -> assertEquals(0x05, LegoProtocolConstants.HUB_ACTION_ACTIVATE_BUSY_INDICATION),
-            () -> assertEquals(0x06, LegoProtocolConstants.HUB_ACTION_RESET_BUSY_INDICATION),
-            () -> assertEquals(0x2F, LegoProtocolConstants.HUB_ACTION_SHUTDOWN)
+            () -> assertEquals(0x06, LegoProtocolConstants.HUB_ACTION_RESET_BUSY_INDICATION)
+        );
+    }
+
+    @Test
+    void lwp31MessageTypes_haveExpectedValues() {
+        assertAll(
+            () -> assertEquals(0x18, LegoProtocolConstants.MSG_HUB_COMMAND),
+            () -> assertEquals(0x19, LegoProtocolConstants.MSG_INITIATE_BTC_DISCOVERABLE),
+            () -> assertEquals(0x1A, LegoProtocolConstants.MSG_INITIATE_BLE_ADVERTISING)
+        );
+    }
+
+    @Test
+    void lwp31HubProperties_haveExpectedValues() {
+        assertAll(
+            () -> assertEquals(0x10, LegoProtocolConstants.HUB_PROP_BATTERY_CHARGING_STATUS),
+            () -> assertEquals(0x11, LegoProtocolConstants.HUB_PROP_BATTERY_CHARGE_VOLTAGE_PRESENT),
+            () -> assertEquals(0x12, LegoProtocolConstants.HUB_PROP_SPEAKER_VOLUME),
+            () -> assertEquals(0x13, LegoProtocolConstants.HUB_PROP_BIM_VERSION),
+            () -> assertEquals(0x14, LegoProtocolConstants.HUB_PROP_REMAINING_CHARGE_TIME),
+            () -> assertEquals(0x15, LegoProtocolConstants.HUB_PROP_BATTERY_TEMPERATURE),
+            () -> assertEquals(0x16, LegoProtocolConstants.HUB_PROP_CHARGER_MAX_CURRENT),
+            () -> assertEquals(0x17, LegoProtocolConstants.HUB_PROP_VARIANT_ID),
+            () -> assertEquals(0x18, LegoProtocolConstants.HUB_PROP_BATTERY_VOLTAGE_MV),
+            () -> assertEquals(0x19, LegoProtocolConstants.HUB_PROP_BATTERY_CURRENT_MA)
+        );
+    }
+
+    @Test
+    void lwp31HubActions_haveExpectedValues() {
+        assertAll(
+            () -> assertEquals(0x07, LegoProtocolConstants.HUB_ACTION_REBOOT),
+            () -> assertEquals(0x08, LegoProtocolConstants.HUB_ACTION_SOFT_RESET),
+            () -> assertEquals(0x34, LegoProtocolConstants.HUB_ACTION_WILL_REBOOT),
+            () -> assertEquals(0x35, LegoProtocolConstants.HUB_ACTION_WILL_SOFT_RESET)
+        );
+    }
+
+    @Test
+    void lwp31HubAlerts_haveExpectedValues() {
+        assertAll(
+            () -> assertEquals(0x05, LegoProtocolConstants.HUB_ALERT_GYRO_BUSY),
+            () -> assertEquals(0x06, LegoProtocolConstants.HUB_ALERT_BATTERY_FAULT),
+            () -> assertEquals(0x07, LegoProtocolConstants.HUB_ALERT_HIGH_TEMPERATURE)
+        );
+    }
+
+    @Test
+    void lwp31MotorSubCommands_haveExpectedValues() {
+        assertAll(
+            () -> assertEquals(0x0D, LegoProtocolConstants.MOTOR_CMD_GOTO_POSITION),
+            () -> assertEquals(0x0E, LegoProtocolConstants.MOTOR_CMD_GOTO_POSITION2),
+            () -> assertEquals(0x15, LegoProtocolConstants.MOTOR_CMD_INVERT_DIRECTION),
+            () -> assertEquals(0x52, LegoProtocolConstants.MOTOR_CMD_SET_SPEED_PIDS),
+            () -> assertEquals(0x53, LegoProtocolConstants.MOTOR_CMD_SET_POSITION_PIDS),
+            () -> assertEquals(0x54, LegoProtocolConstants.MOTOR_CMD_STALL_ENABLE_DISABLE)
+        );
+    }
+
+    @Test
+    void lwp31DeviceTypes_haveExpectedValues() {
+        assertAll(
+            () -> assertEquals(0x44, LegoProtocolConstants.DEVICE_LUIGI_HUB),
+            () -> assertEquals(0x45, LegoProtocolConstants.DEVICE_PEACH_HUB),
+            () -> assertEquals(0x81, LegoProtocolConstants.DEVICE_SPIKE_PRIME_HUB),
+            () -> assertEquals(0x82, LegoProtocolConstants.DEVICE_MINDSTORMS_HUB),
+            () -> assertEquals(0x83, LegoProtocolConstants.DEVICE_SPIKE_ESSENTIAL_HUB),
+            () -> assertEquals(0x84, LegoProtocolConstants.DEVICE_TECHNIC_MOVE_HUB)
+        );
+    }
+
+    // The constants stay available until their removal, so their values stay tested.
+    @SuppressWarnings("deprecation")
+    @Test
+    void deprecatedConstants_keepTheirValues() {
+        assertAll(
+            () -> assertEquals(0x11, LegoProtocolConstants.MSG_FW_UPDATE_LOCK_MEMORY),
+            () -> assertEquals(0x12, LegoProtocolConstants.MSG_FW_UPDATE_LOCK_STATUS_REQUEST),
+            () -> assertEquals(0x13, LegoProtocolConstants.MSG_FW_LOCK_STATUS),
+            () -> assertEquals(0x2F, LegoProtocolConstants.HUB_ACTION_SHUTDOWN),
+            () -> assertEquals(0x0D, LegoProtocolConstants.MOTOR_CMD_GOTO_ABSOLUTE_POSITION),
+            () -> assertEquals(0x0E, LegoProtocolConstants.MOTOR_CMD_GOTO_ABSOLUTE_POSITION2),
+            () -> assertEquals(0x06, LegoProtocolConstants.MODE_INFO_USED_INTERNALLY)
         );
     }
 
@@ -372,7 +453,6 @@ class LegoProtocolConstantsTest {
             () -> assertEquals(0x03, LegoProtocolConstants.MODE_INFO_SI),
             () -> assertEquals(0x04, LegoProtocolConstants.MODE_INFO_SYMBOL),
             () -> assertEquals(0x05, LegoProtocolConstants.MODE_INFO_MAPPING),
-            () -> assertEquals(0x06, LegoProtocolConstants.MODE_INFO_USED_INTERNALLY),
             () -> assertEquals(0x07, LegoProtocolConstants.MODE_INFO_MOTOR_BIAS),
             () -> assertEquals(0x08, LegoProtocolConstants.MODE_INFO_CAPABILITY_BITS),
             () -> assertEquals(0x80, LegoProtocolConstants.MODE_INFO_VALUE_FORMAT)

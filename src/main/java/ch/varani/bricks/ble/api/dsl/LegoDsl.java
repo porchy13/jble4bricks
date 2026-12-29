@@ -1,5 +1,7 @@
 package ch.varani.bricks.ble.api.dsl;
 
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Flow.Publisher;
 
@@ -238,6 +240,145 @@ public final class LegoDsl {
     }
 
     /**
+     * Requests the battery charging status (0 = charging, 1 = charged) from the hub.
+     *
+     * <p>Shortcut for {@code requestHubProperty} with
+     * {@link LegoProtocolConstants#HUB_PROP_BATTERY_CHARGING_STATUS}. Since LWP 3.1.00.
+     *
+     * @return a future that completes once the hub has acknowledged the write; never {@code null}
+     */
+    public @NonNull CompletableFuture<Void> requestBatteryChargingStatus() {
+        return requestHubProperty(LegoProtocolConstants.HUB_PROP_BATTERY_CHARGING_STATUS);
+    }
+
+    /**
+     * Requests the presence of the battery charge voltage (0 = no, 1 = yes) from the hub.
+     *
+     * <p>Shortcut for {@code requestHubProperty} with
+     * {@link LegoProtocolConstants#HUB_PROP_BATTERY_CHARGE_VOLTAGE_PRESENT}. Since LWP 3.1.00.
+     *
+     * @return a future that completes once the hub has acknowledged the write; never {@code null}
+     */
+    public @NonNull CompletableFuture<Void> requestBatteryChargeVoltagePresent() {
+        return requestHubProperty(LegoProtocolConstants.HUB_PROP_BATTERY_CHARGE_VOLTAGE_PRESENT);
+    }
+
+    /**
+     * Requests the speaker volume, in percent from the hub.
+     *
+     * <p>Shortcut for {@code requestHubProperty} with
+     * {@link LegoProtocolConstants#HUB_PROP_SPEAKER_VOLUME}. Since LWP 3.1.00.
+     *
+     * @return a future that completes once the hub has acknowledged the write; never {@code null}
+     */
+    public @NonNull CompletableFuture<Void> requestSpeakerVolume() {
+        return requestHubProperty(LegoProtocolConstants.HUB_PROP_SPEAKER_VOLUME);
+    }
+
+    /**
+     * Requests the BIM version from the hub.
+     *
+     * <p>Shortcut for {@code requestHubProperty} with
+     * {@link LegoProtocolConstants#HUB_PROP_BIM_VERSION}. Since LWP 3.1.00.
+     *
+     * @return a future that completes once the hub has acknowledged the write; never {@code null}
+     */
+    public @NonNull CompletableFuture<Void> requestBimVersion() {
+        return requestHubProperty(LegoProtocolConstants.HUB_PROP_BIM_VERSION);
+    }
+
+    /**
+     * Requests the remaining charge time, in seconds from the hub.
+     *
+     * <p>Shortcut for {@code requestHubProperty} with
+     * {@link LegoProtocolConstants#HUB_PROP_REMAINING_CHARGE_TIME}. Since LWP 3.1.00.
+     *
+     * @return a future that completes once the hub has acknowledged the write; never {@code null}
+     */
+    public @NonNull CompletableFuture<Void> requestRemainingChargeTime() {
+        return requestHubProperty(LegoProtocolConstants.HUB_PROP_REMAINING_CHARGE_TIME);
+    }
+
+    /**
+     * Requests the battery temperature from the hub.
+     *
+     * <p>Shortcut for {@code requestHubProperty} with
+     * {@link LegoProtocolConstants#HUB_PROP_BATTERY_TEMPERATURE}. Since LWP 3.1.00.
+     *
+     * @return a future that completes once the hub has acknowledged the write; never {@code null}
+     */
+    public @NonNull CompletableFuture<Void> requestBatteryTemperature() {
+        return requestHubProperty(LegoProtocolConstants.HUB_PROP_BATTERY_TEMPERATURE);
+    }
+
+    /**
+     * Requests the maximum current of the charger, in milliamperes from the hub.
+     *
+     * <p>Shortcut for {@code requestHubProperty} with
+     * {@link LegoProtocolConstants#HUB_PROP_CHARGER_MAX_CURRENT}. Since LWP 3.1.00.
+     *
+     * @return a future that completes once the hub has acknowledged the write; never {@code null}
+     */
+    public @NonNull CompletableFuture<Void> requestChargerMaxCurrent() {
+        return requestHubProperty(LegoProtocolConstants.HUB_PROP_CHARGER_MAX_CURRENT);
+    }
+
+    /**
+     * Requests the variant ID from the hub.
+     *
+     * <p>Shortcut for {@code requestHubProperty} with
+     * {@link LegoProtocolConstants#HUB_PROP_VARIANT_ID}. Since LWP 3.1.00.
+     *
+     * @return a future that completes once the hub has acknowledged the write; never {@code null}
+     */
+    public @NonNull CompletableFuture<Void> requestVariantId() {
+        return requestHubProperty(LegoProtocolConstants.HUB_PROP_VARIANT_ID);
+    }
+
+    /**
+     * Requests the battery voltage, in millivolts from the hub.
+     *
+     * <p>Shortcut for {@code requestHubProperty} with
+     * {@link LegoProtocolConstants#HUB_PROP_BATTERY_VOLTAGE_MV}. Since LWP 3.1.00.
+     *
+     * @return a future that completes once the hub has acknowledged the write; never {@code null}
+     */
+    public @NonNull CompletableFuture<Void> requestBatteryVoltageMillivolts() {
+        return requestHubProperty(LegoProtocolConstants.HUB_PROP_BATTERY_VOLTAGE_MV);
+    }
+
+    /**
+     * Requests the battery current, in milliamperes from the hub.
+     *
+     * <p>Shortcut for {@code requestHubProperty} with
+     * {@link LegoProtocolConstants#HUB_PROP_BATTERY_CURRENT_MA}. Since LWP 3.1.00.
+     *
+     * @return a future that completes once the hub has acknowledged the write; never {@code null}
+     */
+    public @NonNull CompletableFuture<Void> requestBatteryCurrentMilliamps() {
+        return requestHubProperty(LegoProtocolConstants.HUB_PROP_BATTERY_CURRENT_MA);
+    }
+
+    /**
+     * Sets the speaker volume of the hub
+     * ({@link LegoProtocolConstants#HUB_PROP_SPEAKER_VOLUME}). Since LWP 3.1.00.
+     *
+     * @param percent the volume in percent (0–100)
+     * @return a future that completes once the hub has acknowledged the write; never {@code null}
+     */
+    public @NonNull CompletableFuture<Void> setSpeakerVolume(int percent) {
+        final byte[] msg = {
+            0x06,
+            (byte) LegoProtocolConstants.HUB_ID,
+            (byte) LegoProtocolConstants.MSG_HUB_PROPERTIES,
+            (byte) LegoProtocolConstants.HUB_PROP_SPEAKER_VOLUME,
+            (byte) LegoProtocolConstants.HUB_PROP_OP_SET,
+            (byte) percent
+        };
+        return write(msg);
+    }
+
+    /**
      * Enables periodic battery voltage updates from the hub.
      *
      * @return a future that completes once the hub has acknowledged the write; never {@code null}
@@ -359,6 +500,43 @@ public final class LegoDsl {
             (byte) LegoProtocolConstants.MSG_HUB_ALERTS,
             (byte) alertType,
             (byte) operation
+        };
+        return write(msg);
+    }
+
+    // =========================================================================
+    // Bluetooth discoverability (message types 0x19, 0x1A)
+    // =========================================================================
+
+    /**
+     * Makes the hub discoverable over Bluetooth Classic for the given duration
+     * ({@link LegoProtocolConstants#MSG_INITIATE_BTC_DISCOVERABLE}). Since LWP 3.1.00.
+     *
+     * @param seconds the duration in seconds; {@code 0} disables the discoverable mode
+     * @return a future that completes once the hub has acknowledged the write; never {@code null}
+     */
+    public @NonNull CompletableFuture<Void> setClassicDiscoverable(int seconds) {
+        final byte[] msg = ByteBuffer.allocate(BTC_DISCOVERABLE_MSG_SIZE)
+                .order(ByteOrder.LITTLE_ENDIAN)
+                .put((byte) BTC_DISCOVERABLE_MSG_SIZE)
+                .put((byte) LegoProtocolConstants.HUB_ID)
+                .put((byte) LegoProtocolConstants.MSG_INITIATE_BTC_DISCOVERABLE)
+                .putInt(seconds)
+                .array();
+        return write(msg);
+    }
+
+    /**
+     * Makes the hub start BLE advertising as a connectable peripheral
+     * ({@link LegoProtocolConstants#MSG_INITIATE_BLE_ADVERTISING}). Since LWP 3.1.00.
+     *
+     * @return a future that completes once the hub has acknowledged the write; never {@code null}
+     */
+    public @NonNull CompletableFuture<Void> startBleAdvertising() {
+        final byte[] msg = {
+            0x03,
+            (byte) LegoProtocolConstants.HUB_ID,
+            (byte) LegoProtocolConstants.MSG_INITIATE_BLE_ADVERTISING
         };
         return write(msg);
     }
@@ -576,6 +754,9 @@ public final class LegoDsl {
     /** Number of fixed header bytes prepended to every Port Output Command. */
     private static final int PORT_OUTPUT_HEADER_SIZE = 6;
 
+    /** Total message size in bytes of an Initiate BTC Discoverable message. */
+    private static final int BTC_DISCOVERABLE_MSG_SIZE = 7;
+
     /** Array index of the message-length field in a Port Output Command. */
     private static final int IDX_MSG_LENGTH = 0;
 
@@ -749,13 +930,34 @@ public final class LegoDsl {
         }
 
         /**
+         * Sends the Reboot action ({@code 0x07}). Since LWP 3.1.00.
+         *
+         * @return a future that completes once the hub has acknowledged the write; never {@code null}
+         */
+        public @NonNull CompletableFuture<Void> reboot() {
+            return parent.sendHubAction(LegoProtocolConstants.HUB_ACTION_REBOOT);
+        }
+
+        /**
+         * Sends the Reset (soft reset) action ({@code 0x08}). Since LWP 3.1.00.
+         *
+         * @return a future that completes once the hub has acknowledged the write; never {@code null}
+         */
+        public @NonNull CompletableFuture<Void> softReset() {
+            return parent.sendHubAction(LegoProtocolConstants.HUB_ACTION_SOFT_RESET);
+        }
+
+        /**
          * Sends the Shutdown action ({@code 0x2F}).
          *
          * <p>Powers off the hub immediately without sending an upstream
          * "will switch off" notification.
          *
          * @return a future that completes once the hub has acknowledged the write; never {@code null}
+         * @deprecated meant for production use only, and removed from the specification
+         *             in LWP 3.1.00; use {@link #switchOff()} instead.
          */
+        @Deprecated(since = "0.0.1")
         public @NonNull CompletableFuture<Void> shutdown() {
             return parent.sendHubAction(LegoProtocolConstants.HUB_ACTION_SHUTDOWN);
         }
@@ -780,6 +982,9 @@ public final class LegoDsl {
 
         /** Default maximum power percentage used by the single-argument {@link #startSpeed(int)}. */
         private static final int DEFAULT_MAX_POWER = 100;
+
+        /** Size in bytes of the parameters of a PID command: three 32-bit gains. */
+        private static final int PID_PARAMETERS_SIZE = 3 * Integer.BYTES;
 
         /** Byte mask for extracting the lowest 8 bits of an integer. */
         private static final int BYTE_MASK = 0xFF;
@@ -927,37 +1132,42 @@ public final class LegoDsl {
         }
 
         /**
-         * Sends a {@code GotoAbsolutePosition} command ({@code 0x0D}) on this port.
+         * Sends a {@code GotoPosition} command ({@code 0x0D}) on this port, and holds
+         * the position once reached.
          *
-         * @param position signed absolute position in degrees
-         * @param speed    signed speed in the range −100 to 100
+         * <p>The position refers to the encoder zero of the motor, not to its absolute
+         * angle, unless the encoder was preset with the absolute position.
+         *
+         * @param position signed target position in degrees
+         * @param speed    speed in percent (1–100)
          * @param maxPower maximum power (0–100)
          * @return a future that completes once the hub has acknowledged the write; never {@code null}
          */
-        public @NonNull CompletableFuture<Void> gotoAbsolutePosition(
+        public @NonNull CompletableFuture<Void> gotoPosition(
                 int position, int speed, int maxPower) {
-            return gotoAbsolutePosition(position, speed, maxPower,
+            return gotoPosition(position, speed, maxPower,
                     LegoProtocolConstants.BRAKING_STYLE_HOLD);
         }
 
         /**
-         * Sends a {@code GotoAbsolutePosition} command ({@code 0x0D}) on this port
-         * with an explicit end state.
+         * Sends a {@code GotoPosition} command ({@code 0x0D}) on this port with an
+         * explicit end state. See {@link #gotoPosition(int, int, int)} for the meaning
+         * of the position.
          *
-         * @param position signed absolute position in degrees
-         * @param speed    signed speed in the range −100 to 100
+         * @param position signed target position in degrees
+         * @param speed    speed in percent (1–100)
          * @param maxPower maximum power (0–100)
          * @param endState braking style after the command completes; use one of the
          *                 {@code BRAKING_STYLE_*} constants from
          *                 {@link LegoProtocolConstants}
          * @return a future that completes once the hub has acknowledged the write; never {@code null}
          */
-        public @NonNull CompletableFuture<Void> gotoAbsolutePosition(
+        public @NonNull CompletableFuture<Void> gotoPosition(
                 int position, int speed, int maxPower, int endState) {
             return parent.portOutputCommand(
                     portId,
                     DEFAULT_STARTUP_COMPLETION,
-                    LegoProtocolConstants.MOTOR_CMD_GOTO_ABSOLUTE_POSITION,
+                    LegoProtocolConstants.MOTOR_CMD_GOTO_POSITION,
                     (byte) (position & BYTE_MASK),
                     (byte) ((position >> SHIFT_8) & BYTE_MASK),
                     (byte) ((position >> SHIFT_16) & BYTE_MASK),
@@ -966,6 +1176,138 @@ public final class LegoDsl {
                     (byte) maxPower,
                     (byte) endState,
                     (byte) 0x00);   // use profile
+        }
+
+        /**
+         * Sends a {@code GotoPosition} command ({@code 0x0D}) on this port.
+         *
+         * @param position signed target position in degrees
+         * @param speed    speed in percent (1–100)
+         * @param maxPower maximum power (0–100)
+         * @return a future that completes once the hub has acknowledged the write; never {@code null}
+         * @deprecated renamed in LWP 3.1.00; use {@link #gotoPosition(int, int, int)}.
+         */
+        @Deprecated(since = "0.0.1")
+        public @NonNull CompletableFuture<Void> gotoAbsolutePosition(
+                int position, int speed, int maxPower) {
+            return gotoPosition(position, speed, maxPower);
+        }
+
+        /**
+         * Sends a {@code GotoPosition} command ({@code 0x0D}) on this port with an
+         * explicit end state.
+         *
+         * @param position signed target position in degrees
+         * @param speed    speed in percent (1–100)
+         * @param maxPower maximum power (0–100)
+         * @param endState braking style after the command completes
+         * @return a future that completes once the hub has acknowledged the write; never {@code null}
+         * @deprecated renamed in LWP 3.1.00; use {@link #gotoPosition(int, int, int, int)}.
+         */
+        @Deprecated(since = "0.0.1")
+        public @NonNull CompletableFuture<Void> gotoAbsolutePosition(
+                int position, int speed, int maxPower, int endState) {
+            return gotoPosition(position, speed, maxPower, endState);
+        }
+
+        /**
+         * Sends an {@code InvertMotorDirection} command ({@code 0x15}) on this port.
+         * Since LWP 3.1.00.
+         *
+         * <p>Also reverses the position and the absolute position reported by the motor.
+         *
+         * @param inverted {@code true} to invert the direction, {@code false} for the
+         *                 normal direction (default of the hub)
+         * @return a future that completes once the hub has acknowledged the write; never {@code null}
+         */
+        public @NonNull CompletableFuture<Void> invertDirection(boolean inverted) {
+            return parent.portOutputCommand(
+                    portId,
+                    DEFAULT_STARTUP_COMPLETION,
+                    LegoProtocolConstants.MOTOR_CMD_INVERT_DIRECTION,
+                    toFlag(inverted));
+        }
+
+        /**
+         * Sends a {@code SetSpeedPIDs} command ({@code 0x52}) on this port: gains of the
+         * speed regulation. Since LWP 3.1.00.
+         *
+         * <p>The specification gives neither the scale nor the default values.
+         *
+         * @param proportional proportional gain, unsigned 32-bit
+         * @param integral     integral gain, unsigned 32-bit
+         * @param derivative   derivative gain, unsigned 32-bit
+         * @return a future that completes once the hub has acknowledged the write; never {@code null}
+         */
+        public @NonNull CompletableFuture<Void> setSpeedPid(
+                long proportional, long integral, long derivative) {
+            return sendPid(LegoProtocolConstants.MOTOR_CMD_SET_SPEED_PIDS,
+                    proportional, integral, derivative);
+        }
+
+        /**
+         * Sends a {@code SetPositionPIDs} command ({@code 0x53}) on this port: gains of
+         * the position regulation. Since LWP 3.1.00.
+         *
+         * <p>The specification gives neither the scale nor the default values.
+         *
+         * @param proportional proportional gain, unsigned 32-bit
+         * @param integral     integral gain, unsigned 32-bit
+         * @param derivative   derivative gain, unsigned 32-bit
+         * @return a future that completes once the hub has acknowledged the write; never {@code null}
+         */
+        public @NonNull CompletableFuture<Void> setPositionPid(
+                long proportional, long integral, long derivative) {
+            return sendPid(LegoProtocolConstants.MOTOR_CMD_SET_POSITION_PIDS,
+                    proportional, integral, derivative);
+        }
+
+        /**
+         * Sends a {@code StallEnableDisable} command ({@code 0x54}) on this port: enables
+         * or disables the stall control. Since LWP 3.1.00.
+         *
+         * @param enabled {@code true} to enable the stall control
+         * @return a future that completes once the hub has acknowledged the write; never {@code null}
+         */
+        public @NonNull CompletableFuture<Void> setStallControl(boolean enabled) {
+            // The specification lists the port ID as a parameter, in addition to the header.
+            return parent.portOutputCommand(
+                    portId,
+                    DEFAULT_STARTUP_COMPLETION,
+                    LegoProtocolConstants.MOTOR_CMD_STALL_ENABLE_DISABLE,
+                    (byte) portId,
+                    toFlag(enabled));
+        }
+
+        /**
+         * Sends a PID command: three unsigned 32-bit little-endian gains.
+         *
+         * @param subCommand   the PID sub-command byte
+         * @param proportional proportional gain
+         * @param integral     integral gain
+         * @param derivative   derivative gain
+         * @return a future that completes once the hub has acknowledged the write; never {@code null}
+         */
+        private @NonNull CompletableFuture<Void> sendPid(
+                int subCommand, long proportional, long integral, long derivative) {
+            final byte[] gains = ByteBuffer.allocate(PID_PARAMETERS_SIZE)
+                    .order(ByteOrder.LITTLE_ENDIAN)
+                    .putInt((int) proportional)
+                    .putInt((int) integral)
+                    .putInt((int) derivative)
+                    .array();
+            return parent.portOutputCommand(
+                    portId, DEFAULT_STARTUP_COMPLETION, subCommand, gains);
+        }
+
+        /**
+         * Encodes a boolean as a protocol flag byte.
+         *
+         * @param value the value to encode
+         * @return 1 for {@code true}, 0 for {@code false}
+         */
+        private static byte toFlag(boolean value) {
+            return value ? (byte) 1 : (byte) 0;
         }
 
         /**

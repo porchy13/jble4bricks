@@ -340,6 +340,8 @@ class LegoDslTest {
         verifyWrite(expected);
     }
 
+    // The method stays available until its removal, so it stays tested.
+    @SuppressWarnings("deprecation")
     @Test
     void hubAction_shutdown_sendsCorrectBytes() {
         dsl.hubAction().shutdown();
@@ -525,17 +527,17 @@ class LegoDslTest {
     }
 
     // =========================================================================
-    // MotorBuilder — gotoAbsolutePosition
+    // MotorBuilder — gotoPosition
     // =========================================================================
 
     @Test
-    void motor_gotoAbsolutePosition_encodesPositionLittleEndian() {
+    void motor_gotoPosition_encodesPositionLittleEndian() {
         // position = -1 = 0xFFFFFFFF
-        dsl.motor(0x00).gotoAbsolutePosition(-1, 50, 100);
+        dsl.motor(0x00).gotoPosition(-1, 50, 100);
 
         final byte[] expected = {
             0x0E, 0x00, (byte) 0x81, 0x00, 0x11,
-            (byte) LegoProtocolConstants.MOTOR_CMD_GOTO_ABSOLUTE_POSITION,
+            (byte) LegoProtocolConstants.MOTOR_CMD_GOTO_POSITION,
             (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF,
             50, 100, 0x7E, 0x00
         };
@@ -649,18 +651,18 @@ class LegoDslTest {
     }
 
     // =========================================================================
-    // MotorBuilder — gotoAbsolutePosition with explicit endState
+    // MotorBuilder — gotoPosition with explicit endState
     // =========================================================================
 
     @Test
-    void motor_gotoAbsolutePosition_explicitEndState_encodesCorrectly() {
+    void motor_gotoPosition_explicitEndState_encodesCorrectly() {
         // position = 90 = 0x0000005A; endState = BRAKING_STYLE_BRAKE
-        dsl.motor(0x00).gotoAbsolutePosition(90, 50, 100,
+        dsl.motor(0x00).gotoPosition(90, 50, 100,
                 LegoProtocolConstants.BRAKING_STYLE_BRAKE);
 
         final byte[] expected = {
             0x0E, 0x00, (byte) 0x81, 0x00, 0x11,
-            (byte) LegoProtocolConstants.MOTOR_CMD_GOTO_ABSOLUTE_POSITION,
+            (byte) LegoProtocolConstants.MOTOR_CMD_GOTO_POSITION,
             0x5A, 0x00, 0x00, 0x00, 50, 100,
             (byte) LegoProtocolConstants.BRAKING_STYLE_BRAKE, 0x00
         };
@@ -668,13 +670,13 @@ class LegoDslTest {
     }
 
     @Test
-    void motor_gotoAbsolutePosition_explicitFloat_encodesCorrectly() {
-        dsl.motor(0x00).gotoAbsolutePosition(45, 30, 80,
+    void motor_gotoPosition_explicitFloat_encodesCorrectly() {
+        dsl.motor(0x00).gotoPosition(45, 30, 80,
                 LegoProtocolConstants.BRAKING_STYLE_FLOAT);
 
         final byte[] expected = {
             0x0E, 0x00, (byte) 0x81, 0x00, 0x11,
-            (byte) LegoProtocolConstants.MOTOR_CMD_GOTO_ABSOLUTE_POSITION,
+            (byte) LegoProtocolConstants.MOTOR_CMD_GOTO_POSITION,
             45, 0x00, 0x00, 0x00, 30, 80,
             (byte) LegoProtocolConstants.BRAKING_STYLE_FLOAT, 0x00
         };
@@ -895,6 +897,254 @@ class LegoDslTest {
         final LegoDsl wedo2Dsl = new LegoDsl(conn2, customSvc, customWrite, customNotify);
 
         assertSame(publisher, wedo2Dsl.notifications());
+    }
+
+    // =========================================================================
+    // LWP 3.1.00
+    // =========================================================================
+
+    @Test
+    void requestBatteryChargingStatus_sendsCorrectBytes() {
+        dsl.requestBatteryChargingStatus();
+
+        final byte[] expected = {
+            0x05, 0x00, 0x01, 0x10, 0x05
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void requestBatteryChargeVoltagePresent_sendsCorrectBytes() {
+        dsl.requestBatteryChargeVoltagePresent();
+
+        final byte[] expected = {
+            0x05, 0x00, 0x01, 0x11, 0x05
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void requestSpeakerVolume_sendsCorrectBytes() {
+        dsl.requestSpeakerVolume();
+
+        final byte[] expected = {
+            0x05, 0x00, 0x01, 0x12, 0x05
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void requestBimVersion_sendsCorrectBytes() {
+        dsl.requestBimVersion();
+
+        final byte[] expected = {
+            0x05, 0x00, 0x01, 0x13, 0x05
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void requestRemainingChargeTime_sendsCorrectBytes() {
+        dsl.requestRemainingChargeTime();
+
+        final byte[] expected = {
+            0x05, 0x00, 0x01, 0x14, 0x05
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void requestBatteryTemperature_sendsCorrectBytes() {
+        dsl.requestBatteryTemperature();
+
+        final byte[] expected = {
+            0x05, 0x00, 0x01, 0x15, 0x05
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void requestChargerMaxCurrent_sendsCorrectBytes() {
+        dsl.requestChargerMaxCurrent();
+
+        final byte[] expected = {
+            0x05, 0x00, 0x01, 0x16, 0x05
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void requestVariantId_sendsCorrectBytes() {
+        dsl.requestVariantId();
+
+        final byte[] expected = {
+            0x05, 0x00, 0x01, 0x17, 0x05
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void requestBatteryVoltageMillivolts_sendsCorrectBytes() {
+        dsl.requestBatteryVoltageMillivolts();
+
+        final byte[] expected = {
+            0x05, 0x00, 0x01, 0x18, 0x05
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void requestBatteryCurrentMilliamps_sendsCorrectBytes() {
+        dsl.requestBatteryCurrentMilliamps();
+
+        final byte[] expected = {
+            0x05, 0x00, 0x01, 0x19, 0x05
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void setSpeakerVolume_sendsCorrectBytes() {
+        dsl.setSpeakerVolume(75);
+
+        final byte[] expected = {
+            0x06, 0x00, 0x01, 0x12, 0x01, 75
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void hubAction_reboot_sendsCorrectBytes() {
+        dsl.hubAction().reboot();
+
+        final byte[] expected = {
+            0x04, 0x00, 0x02, 0x07
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void hubAction_softReset_sendsCorrectBytes() {
+        dsl.hubAction().softReset();
+
+        final byte[] expected = {
+            0x04, 0x00, 0x02, 0x08
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void setClassicDiscoverable_encodesDurationLittleEndian() {
+        dsl.setClassicDiscoverable(300);
+
+        final byte[] expected = {
+            0x07, 0x00, 0x19, 0x2C, 0x01, 0x00, 0x00
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void startBleAdvertising_sendsCorrectBytes() {
+        dsl.startBleAdvertising();
+
+        final byte[] expected = {
+            0x03, 0x00, 0x1A
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void motor_invertDirection_true_sendsOne() {
+        dsl.motor(0x01).invertDirection(true);
+
+        final byte[] expected = {
+            0x07, 0x00, (byte) 0x81, 0x01, 0x11, 0x15, 0x01
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void motor_invertDirection_false_sendsZero() {
+        dsl.motor(0x01).invertDirection(false);
+
+        final byte[] expected = {
+            0x07, 0x00, (byte) 0x81, 0x01, 0x11, 0x15, 0x00
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void motor_setSpeedPid_encodesGainsLittleEndian() {
+        dsl.motor(0x01).setSpeedPid(1, 0x01020304, 0xFFFFFFFFL);
+
+        final byte[] expected = {
+            0x12, 0x00, (byte) 0x81, 0x01, 0x11, 0x52,
+            0x01, 0x00, 0x00, 0x00,
+            0x04, 0x03, 0x02, 0x01,
+            (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void motor_setPositionPid_encodesGainsLittleEndian() {
+        dsl.motor(0x01).setPositionPid(1, 2, 3);
+
+        final byte[] expected = {
+            0x12, 0x00, (byte) 0x81, 0x01, 0x11, 0x53,
+            0x01, 0x00, 0x00, 0x00,
+            0x02, 0x00, 0x00, 0x00,
+            0x03, 0x00, 0x00, 0x00
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void motor_setStallControl_enabled_sendsPortAndOne() {
+        dsl.motor(0x01).setStallControl(true);
+
+        final byte[] expected = {
+            0x08, 0x00, (byte) 0x81, 0x01, 0x11, 0x54, 0x01, 0x01
+        };
+        verifyWrite(expected);
+    }
+
+    @Test
+    void motor_setStallControl_disabled_sendsPortAndZero() {
+        dsl.motor(0x01).setStallControl(false);
+
+        final byte[] expected = {
+            0x08, 0x00, (byte) 0x81, 0x01, 0x11, 0x54, 0x01, 0x00
+        };
+        verifyWrite(expected);
+    }
+
+    // The method stays available until its removal, so it stays tested.
+    @SuppressWarnings("deprecation")
+    @Test
+    void motor_gotoAbsolutePosition_sendsGotoPosition() {
+        dsl.motor(0x00).gotoAbsolutePosition(-1, 50, 100);
+
+        final byte[] expected = {
+            0x0E, 0x00, (byte) 0x81, 0x00, 0x11, 0x0D,
+            (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF,
+            50, 100, 0x7E, 0x00
+        };
+        verifyWrite(expected);
+    }
+
+    // The method stays available until its removal, so it stays tested.
+    @SuppressWarnings("deprecation")
+    @Test
+    void motor_gotoAbsolutePosition_explicitEndState_sendsGotoPosition() {
+        dsl.motor(0x00).gotoAbsolutePosition(90, 50, 100,
+                LegoProtocolConstants.BRAKING_STYLE_BRAKE);
+
+        final byte[] expected = {
+            0x0E, 0x00, (byte) 0x81, 0x00, 0x11, 0x0D,
+            0x5A, 0x00, 0x00, 0x00, 50, 100, 0x7F, 0x00
+        };
+        verifyWrite(expected);
     }
 
     // =========================================================================
