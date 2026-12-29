@@ -1486,10 +1486,14 @@ other packages are internal and subject to change without notice.
 
 ## Contributing
 
+The project is developed and built on a private GitLab instance. The GitHub repository is a public
+copy of its `main` branch, updated automatically once the quality gates have passed.
+
 1. Fork the repository and create a feature branch.
 2. Write code and tests together — coverage must remain at the thresholds above.
 3. Run `mvn verify` locally and confirm all checks pass.
-4. Open a pull request; CI must be green before review.
+4. Open a pull request on GitHub. It is not merged there: once accepted, the change is applied to
+   the reference repository and reaches GitHub with the next update of `main`.
 
 See [AGENTS.md](AGENTS.md) for the full set of coding standards and agent guidelines.
 

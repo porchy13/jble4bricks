@@ -79,7 +79,7 @@ public enum LegoHubType {
 
     /**
      * Mario Hub (LEGO Super Mario interactive starter course hub) — System
-     * Type 3 ({@code SSS=011}), Device Number 0 ({@code DDDDD=00000}).
+     * Type 2 ({@code SSS=010}), Device Number 3 ({@code DDDDD=00011}), i.e. {@code 0x43}.
      *
      * <p>Corresponds to {@link LegoProtocolConstants#DEVICE_MARIO_HUB}.
      */

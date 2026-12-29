@@ -637,10 +637,10 @@ public final class LegoProtocolConstants {
     // =========================================================================
 
     /** Motor sub-command: SetAccTime (acceleration ramp time). */
-    public static final int MOTOR_CMD_SET_ACC_TIME = 0x01;
+    public static final int MOTOR_CMD_SET_ACC_TIME = 0x05;
 
     /** Motor sub-command: SetDecTime (deceleration ramp time). */
-    public static final int MOTOR_CMD_SET_DEC_TIME = 0x02;
+    public static final int MOTOR_CMD_SET_DEC_TIME = 0x06;
 
     /** Motor sub-command: StartSpeed. */
     public static final int MOTOR_CMD_START_SPEED = 0x07;
@@ -703,8 +703,13 @@ public final class LegoProtocolConstants {
      */
     public static final int DEVICE_TECHNIC_HUB = 0x80;
 
-    /** Device: Mario Hub (SSS=011, DDDDD=00000). */
-    public static final int DEVICE_MARIO_HUB = 0x60;
+    /**
+     * Device: LEGO Mario (SSS=010, DDDDD=00011).
+     *
+     * <p>Value listed by the LEGO Wireless Protocol since version 3.1.00, section
+     * "System Type and Device Number". It matches {@link #BLE_MFR_ID_MARIO}.
+     */
+    public static final int DEVICE_MARIO_HUB = 0x43;
 
     // ── BLE manufacturer data hub-model IDs (node-poweredup BLEManufacturerData) ─
     //
@@ -1079,8 +1084,13 @@ public final class LegoProtocolConstants {
     /** Error code: ACK — command acknowledged ({@code 0x01}). */
     public static final int ERROR_CODE_ACK = 0x01;
 
-    /** Error code: MACK — message acknowledged ({@code 0x02}). */
-    public static final int ERROR_CODE_MACK = 0x02;
+    /**
+     * Error code: NACK — command not acknowledged ({@code 0x02}).
+     *
+     * <p>Named "MACK" in version 3.0.00 of the specification and in node-poweredup;
+     * corrected to "NACK" by LEGO in version 3.1.00.
+     */
+    public static final int ERROR_CODE_NACK = 0x02;
 
     /** Error code: Buffer overflow ({@code 0x03}). */
     public static final int ERROR_CODE_BUFFER_OVERFLOW = 0x03;

@@ -16,6 +16,14 @@
         compatible third-party BLE smart-brick controllers.
     </description>
 
+    <!-- The public repository: the SCM goals (scm:check-local-modification, release:prepare without push) only
+         work on the local copy, whatever the remote. -->
+    <scm>
+        <url>https://github.com/porchy13/jble4bricks</url>
+        <connection>scm:git:https://github.com/porchy13/jble4bricks.git</connection>
+        <tag>HEAD</tag>
+    </scm>
+
     <!-- =========================================================
          Properties
          ========================================================= -->
@@ -27,33 +35,36 @@
         <java.release>25</java.release>
 
         <!-- Dependency versions -->
-        <jspecify.version>1.0.0</jspecify.version>
-        <junit.version>5.12.2</junit.version>
-        <mockito.version>5.18.0</mockito.version>
-        <awaitility.version>4.3.0</awaitility.version>
+        <jspecify.version>1.0.1</jspecify.version>
+        <junit.version>6.1.3</junit.version>
+        <mockito.version>5.25.0</mockito.version>
+        <awaitility.version>4.4.1</awaitility.version>
         <!-- Terminal UI used only by the interactive hardware tests (src/it/java) -->
-        <lanterna.version>3.1.2</lanterna.version>
+        <lanterna.version>3.1.5</lanterna.version>
 
         <!-- Plugin versions -->
-        <maven-clean-plugin.version>3.4.1</maven-clean-plugin.version>
-        <maven-compiler-plugin.version>3.15.0</maven-compiler-plugin.version>
-        <maven-dependency-plugin.version>3.8.1</maven-dependency-plugin.version>
-        <maven-deploy-plugin.version>3.1.4</maven-deploy-plugin.version>
-        <maven-enforcer-plugin.version>3.6.2</maven-enforcer-plugin.version>
-        <maven-failsafe-plugin.version>3.5.5</maven-failsafe-plugin.version>
-        <maven-install-plugin.version>3.1.4</maven-install-plugin.version>
-        <maven-jar-plugin.version>3.5.0</maven-jar-plugin.version>
+        <checkstyle.version>14.6.0</checkstyle.version>
+        <maven-clean-plugin.version>3.5.0</maven-clean-plugin.version>
+        <maven-compiler-plugin.version>3.16.0</maven-compiler-plugin.version>
+        <maven-dependency-plugin.version>3.11.0</maven-dependency-plugin.version>
+        <maven-deploy-plugin.version>3.2.0</maven-deploy-plugin.version>
+        <maven-enforcer-plugin.version>3.8.0</maven-enforcer-plugin.version>
+        <maven-failsafe-plugin.version>3.7.0</maven-failsafe-plugin.version>
+        <maven-install-plugin.version>3.2.0</maven-install-plugin.version>
+        <maven-jar-plugin.version>3.5.1</maven-jar-plugin.version>
         <maven-javadoc-plugin.version>3.12.0</maven-javadoc-plugin.version>
-        <maven-release-plugin.version>3.1.1</maven-release-plugin.version>
-        <maven-resources-plugin.version>3.3.1</maven-resources-plugin.version>
+        <maven-release-plugin.version>3.3.1</maven-release-plugin.version>
+        <maven-resources-plugin.version>3.5.0</maven-resources-plugin.version>
         <maven-checkstyle-plugin.version>3.6.0</maven-checkstyle-plugin.version>
         <maven-site-plugin.version>4.0.0-M16</maven-site-plugin.version>
-        <maven-source-plugin.version>3.4.0</maven-source-plugin.version>
-        <maven-surefire-plugin.version>3.5.5</maven-surefire-plugin.version>
-        <jacoco-maven-plugin.version>0.8.13</jacoco-maven-plugin.version>
-        <versions-maven-plugin.version>2.18.0</versions-maven-plugin.version>
-        <exec-maven-plugin.version>3.5.1</exec-maven-plugin.version>
-        <build-helper-maven-plugin.version>3.6.1</build-helper-maven-plugin.version>
+        <maven-source-plugin.version>3.5.0</maven-source-plugin.version>
+        <maven-surefire-plugin.version>3.7.0</maven-surefire-plugin.version>
+        <jacoco-maven-plugin.version>0.8.16</jacoco-maven-plugin.version>
+        <maven-scm-plugin.version>2.2.1</maven-scm-plugin.version>
+        <versions-maven-plugin.version>2.26.0</versions-maven-plugin.version>
+        <exec-maven-plugin.version>3.8.0</exec-maven-plugin.version>
+        <build-helper-maven-plugin.version>3.9.0</build-helper-maven-plugin.version>
+        <sonar-maven-plugin.version>5.9.0.7382</sonar-maven-plugin.version>
 
         <!--
           Hardware integration tests (src/it/java, *IT.java) need real BLE devices
@@ -106,7 +117,7 @@
                 <version>${jspecify.version}</version>
             </dependency>
 
-            <!-- JUnit 5 Jupiter BOM -->
+            <!-- JUnit Jupiter BOM -->
             <dependency>
                 <groupId>org.junit</groupId>
                 <artifactId>junit-bom</artifactId>
@@ -122,7 +133,7 @@
                 <version>${mockito.version}</version>
             </dependency>
 
-            <!-- Mockito JUnit 5 extension -->
+            <!-- Mockito JUnit Jupiter extension -->
             <dependency>
                 <groupId>org.mockito</groupId>
                 <artifactId>mockito-junit-jupiter</artifactId>
@@ -157,14 +168,10 @@
         </dependency>
 
         <!-- Test dependencies -->
+        <!-- Surefire and Failsafe add the matching junit-jupiter-engine by themselves -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
-            <artifactId>junit-jupiter</artifactId>
-            <scope>test</scope>
-        </dependency>
-        <dependency>
-            <groupId>org.junit.jupiter</groupId>
-            <artifactId>junit-jupiter-engine</artifactId>
+            <artifactId>junit-jupiter-api</artifactId>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -250,6 +257,10 @@
                     <version>${maven-checkstyle-plugin.version}</version>
                 </plugin>
                 <plugin>
+                    <artifactId>maven-scm-plugin</artifactId>
+                    <version>${maven-scm-plugin.version}</version>
+                </plugin>
+                <plugin>
                     <artifactId>maven-site-plugin</artifactId>
                     <version>${maven-site-plugin.version}</version>
                 </plugin>
@@ -280,6 +291,13 @@
                     <groupId>org.codehaus.mojo</groupId>
                     <artifactId>build-helper-maven-plugin</artifactId>
                     <version>${build-helper-maven-plugin.version}</version>
+                </plugin>
+                <!-- Run by the CI only (sonar:sonar). Its groupId is not one of the default plugin groups of
+                     Maven: without this entry, the prefix "sonar" is not resolved. -->
+                <plugin>
+                    <groupId>org.sonarsource.scanner.maven</groupId>
+                    <artifactId>sonar-maven-plugin</artifactId>
+                    <version>${sonar-maven-plugin.version}</version>
                 </plugin>
             </plugins>
         </pluginManagement>
@@ -377,12 +395,14 @@
                     <dependency>
                         <groupId>com.puppycrawl.tools</groupId>
                         <artifactId>checkstyle</artifactId>
-                        <version>13.3.0</version>
+                        <version>${checkstyle.version}</version>
                     </dependency>
                 </dependencies>
                 <configuration>
                     <configLocation>${basedir}/varani_java_checks.xml</configLocation>
-                    <propertyExpansion>suppressions.file=${basedir}/checkstyle-suppressions.xml</propertyExpansion>
+                    <!-- Not propertyExpansion: it breaks when the path of the project has accented letters -->
+                    <suppressionsLocation>${basedir}/checkstyle-suppressions.xml</suppressionsLocation>
+                    <suppressionsFileExpression>suppressions.file</suppressionsFileExpression>
                     <consoleOutput>true</consoleOutput>
                     <failsOnError>true</failsOnError>
                     <violationSeverity>warning</violationSeverity>
@@ -391,7 +411,7 @@
                 </configuration>
             </plugin>
 
-            <!-- Surefire — run JUnit 5 unit tests -->
+            <!-- Surefire — run JUnit Jupiter unit tests -->
             <plugin>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
@@ -455,10 +475,9 @@
                 </executions>
             </plugin>
 
-            <!-- Dependency analysis — disabled: maven-dependency-plugin's ASM-based
-                 bytecode analyser does not support Java 25 class files (major version 69).
-                 The dependency declaration is kept to pin the plugin version and satisfy
-                 the enforcer's requirePluginVersions rule. -->
+            <!-- Dependency analysis — not bound to the lifecycle, run on demand and by the CI:
+                   mvn verify dependency:analyze-only dependency:analyze-dep-mgt
+                 Java 25 class files (major version 69) require version 3.9.0 or later. -->
             <plugin>
                 <artifactId>maven-dependency-plugin</artifactId>
             </plugin>

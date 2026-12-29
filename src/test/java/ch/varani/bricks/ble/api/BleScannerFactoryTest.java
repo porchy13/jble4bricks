@@ -4,11 +4,10 @@ import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.CALLS_REAL_METHODS;
-import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.mockConstruction;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
@@ -19,10 +18,9 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
-import org.mockito.MockedStatic;
+import org.mockito.MockedConstruction;
 
 import ch.varani.bricks.ble.impl.linux.LinuxBleScanner;
-import ch.varani.bricks.ble.util.NativeLibraryLoader;
 
 /**
  * Unit tests for {@link BleScannerFactory}.
@@ -135,20 +133,18 @@ class BleScannerFactoryTest {
      *
      * <p>{@code "gnunux"} contains {@code "nux"} but not {@code "linux"}, so it
      * exercises the right-hand side of the {@code ||} expression that guards the
-     * {@link LinuxBleScanner} instantiation path.  {@link NativeLibraryLoader#load}
-     * is stubbed to a no-op so that the test succeeds on all platforms regardless
-     * of whether a native Linux library is present in the JAR.
+     * {@link LinuxBleScanner} instantiation path.  The construction of
+     * {@link LinuxBleScanner} is mocked so that the test succeeds on all platforms:
+     * its constructor calls the native Linux library, which only exists on Linux.
      */
     @Test
     void create_nuxVariant_exercisesRightHandLinuxBranch() {
         final String saved = System.getProperty("os.name");
-        try (MockedStatic<NativeLibraryLoader> loaderMock =
-                mockStatic(NativeLibraryLoader.class, CALLS_REAL_METHODS)) {
-            loaderMock.when(() -> NativeLibraryLoader.load(anyString()))
-                    .thenAnswer(inv -> null);
+        try (MockedConstruction<LinuxBleScanner> scannerMock =
+                mockConstruction(LinuxBleScanner.class)) {
             System.setProperty("os.name", "gnunux");
             final BleScanner scanner = assertDoesNotThrow(BleScannerFactory::create);
-            assertInstanceOf(LinuxBleScanner.class, scanner);
+            assertSame(scannerMock.constructed().getFirst(), scanner);
         } finally {
             System.setProperty("os.name", saved);
         }

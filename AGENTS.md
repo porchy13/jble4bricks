@@ -178,7 +178,7 @@ annotation or an exclusion entry in `pom.xml`, but only after a reviewer approve
 
 ### 5.3 Test Quality Rules
 
-- Use **JUnit 5 (Jupiter)** exclusively. No JUnit 4 imports. Current version: 5.12.2.
+- Use **JUnit Jupiter** exclusively (JUnit 6). No JUnit 4 imports.
 - Use **Mockito** for mocking. No PowerMock.
 - For assertions on asynchronous behaviour, use **Awaitility**. No `Thread.sleep` in tests.
 - Every test method must have a single logical assertion (or a grouped `assertAll`).
@@ -223,12 +223,19 @@ Do not introduce code that would lower these ratings.
 - No SNAPSHOT dependencies except for this project's own modules.
 - Keep the Gluon/GluonHQ repository reference only if it is actually used; otherwise remove it.
 - The `<repositories>` block must use `https` URLs — never `http`.
-- Run `mvn versions:display-dependency-updates` periodically and update dependencies.
+- Keep every dependency and plugin at its latest release: the CI job `dependencies_check` fails as soon as one is
+  outdated. To update: `mvn versions:use-latest-releases versions:update-properties`, then `mvn verify`.
 
 ---
 
 ## 8. Git and CI
 
+- The reference repository (`origin`) is a private GitLab instance: branches, merge requests and CI
+  (`.gitlab-ci.yml`) live there. "Pull request" in this document means a GitLab merge request.
+- GitHub (`porchy13/jble4bricks`) is a public copy of `main`. Only the CI job `github_sync` updates
+  it, once the pipeline of `main` has passed its checks (dependencies, Checkstyle, build, tests). **Never push to GitHub directly.**
+- `.gitlab-ci.yml` and `ci/` are never published on GitHub. Do not name the GitLab host in any other
+  file.
 - Branch names: `feature/<short-description>`, `fix/<short-description>`,
   `chore/<short-description>`.
 - Commit messages: Conventional Commits format (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, …).
@@ -303,6 +310,7 @@ All constants must live in `ch.varani.bricks.ble.device.lego`.
 | `010` | `00000` | Boost Hub (Move Hub) |
 | `010` | `00001` | 2-Port Hub |
 | `010` | `00010` | 2-Port Handset |
+| `010` | `00011` | LEGO Mario |
 
 ### 12.2 GATT Service and Characteristic
 
@@ -406,8 +414,8 @@ Used to control motors and other output devices:
 | Parameters | variable | Sub-command specific |
 
 Key motor sub-commands:
-- `0x01` — SetAccTime (acceleration time)
-- `0x02` — SetDecTime (deceleration time)
+- `0x05` — SetAccTime (acceleration time)
+- `0x06` — SetDecTime (deceleration time)
 - `0x07` — StartSpeed (power, max speed, end state, profile)
 - `0x08` — StartSpeed2 (two synchronized motors)
 - `0x09` — StartSpeedForTime (duration-limited)

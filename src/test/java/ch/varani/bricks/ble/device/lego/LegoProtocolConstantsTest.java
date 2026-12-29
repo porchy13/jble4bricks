@@ -74,6 +74,8 @@ class LegoProtocolConstantsTest {
     @Test
     void motorSubCommands_haveExpectedValues() {
         assertAll(
+            () -> assertEquals(0x05, LegoProtocolConstants.MOTOR_CMD_SET_ACC_TIME),
+            () -> assertEquals(0x06, LegoProtocolConstants.MOTOR_CMD_SET_DEC_TIME),
             () -> assertEquals(0x07, LegoProtocolConstants.MOTOR_CMD_START_SPEED),
             () -> assertEquals(0x0B, LegoProtocolConstants.MOTOR_CMD_START_SPEED_FOR_DEGREES),
             () -> assertEquals(0x0D, LegoProtocolConstants.MOTOR_CMD_GOTO_ABSOLUTE_POSITION),
@@ -91,7 +93,7 @@ class LegoProtocolConstantsTest {
             () -> assertEquals(0x41, LegoProtocolConstants.DEVICE_2PORT_HUB),
             () -> assertEquals(0x42, LegoProtocolConstants.DEVICE_2PORT_HANDSET),
             () -> assertEquals(0x80, LegoProtocolConstants.DEVICE_TECHNIC_HUB),
-            () -> assertEquals(0x60, LegoProtocolConstants.DEVICE_MARIO_HUB)
+            () -> assertEquals(0x43, LegoProtocolConstants.DEVICE_MARIO_HUB)
         );
     }
 
@@ -336,7 +338,7 @@ class LegoProtocolConstantsTest {
     void errorCodeConstants_haveExpectedValues() {
         assertAll(
             () -> assertEquals(0x01, LegoProtocolConstants.ERROR_CODE_ACK),
-            () -> assertEquals(0x02, LegoProtocolConstants.ERROR_CODE_MACK),
+            () -> assertEquals(0x02, LegoProtocolConstants.ERROR_CODE_NACK),
             () -> assertEquals(0x03, LegoProtocolConstants.ERROR_CODE_BUFFER_OVERFLOW),
             () -> assertEquals(0x04, LegoProtocolConstants.ERROR_CODE_TIMEOUT),
             () -> assertEquals(0x05, LegoProtocolConstants.ERROR_CODE_COMMAND_NOT_RECOGNIZED),

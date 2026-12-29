@@ -62,9 +62,8 @@
         <module name="MissingJavadocType">
             <property name="scope" value="protected"/>
         </module>
-        <module name="JavadocStyle">
-            <property name="checkEmptyJavadoc" value="true"/>
-        </module>
+        <!-- Replaces JavadocStyle, removed from Checkstyle 13.9 (checkstyle/checkstyle#20610) -->
+        <module name="SummaryJavadoc"/>
         <module name="JavadocVariable">
             <property name="accessModifiers" value="protected,package"/>
         </module>

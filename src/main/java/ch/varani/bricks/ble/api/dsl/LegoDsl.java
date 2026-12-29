@@ -1010,7 +1010,7 @@ public final class LegoDsl {
         }
 
         /**
-         * Sends a {@code SetAccTime} command ({@code 0x01}).
+         * Sends a {@code SetAccTime} command ({@code 0x05}).
          *
          * @param timeMs ramp-up time in milliseconds
          * @return a future that completes once the hub has acknowledged the write; never {@code null}
@@ -1026,7 +1026,7 @@ public final class LegoDsl {
         }
 
         /**
-         * Sends a {@code SetDecTime} command ({@code 0x02}).
+         * Sends a {@code SetDecTime} command ({@code 0x06}).
          *
          * @param timeMs ramp-down time in milliseconds
          * @return a future that completes once the hub has acknowledged the write; never {@code null}
